@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -667,6 +668,13 @@ fun Player(
         val hero = remember { CoverHeroState() }
         // First frame of the wide canvas: the blur under the controls is built from it.
         var wideCanvasFrame by remember(canvasVideoUrl) { mutableStateOf<ImageBitmap?>(null) }
+        LaunchedEffect(canvasVideoUrl) {
+            val url = canvasVideoUrl
+            if (!url.isNullOrBlank() && wideCanvasFrame == null) {
+                val bitmap = app.vitune.android.canvas.fetchCanvasFirstFrame(url)
+                if (bitmap != null && wideCanvasFrame == null) wideCanvasFrame = bitmap.asImageBitmap()
+            }
+        }
         val isWideCanvasPresent = !isBleedActive && !isLandscape && isCanvasActive && !isSquareCanvas
         val isWideCanvasActive = !isBleedActive && isCanvasActive && !isSquareCanvas && isVideoReady
         val isSquareCanvasActive = !isBleedActive && isCanvasActive && isSquareCanvas

@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -103,6 +105,8 @@ fun BottomSheetMenu(
                 verticalArrangement = Arrangement.Bottom,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    // Landscape / tablets: don't stretch the sheet across the whole screen.
+                    .widthIn(max = 560.dp)
                     .sizeIn(maxHeight = height)
                     .nestedScroll(bottomSheetState.preUpPostDownNestedScrollConnection)
             ) {

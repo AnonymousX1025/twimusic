@@ -85,6 +85,8 @@ import app.vitune.providers.innertube.models.bodies.NextBody
 import app.vitune.providers.innertube.requests.relatedPage
 import com.metrolist.innertube.YouTube
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 
@@ -160,6 +162,76 @@ private fun relatedPageToSections(
         )
     }
     return list
+}
+
+/**
+ * Metrolist-style personalised home for a logged-out user: Quick picks merge the related songs of
+ * the user's top / latest songs, and each seed adds a "because you listened to" shelf.
+ */
+private suspend fun buildPersonalisedSections(
+    seeds: List<Song>,
+    quickPicksTitle: String,
+    relatedAlbumsTitle: String,
+    similarArtistsTitle: String,
+    recommendedPlaylistsTitle: String
+): List<DynamicHomeSection>? = withContext(Dispatchers.IO) {
+    val ids = seeds.map { it.id }.ifEmpty { listOf("J7p4bzqLvCw") }
+    val pages = kotlinx.coroutines.coroutineScope {
+        ids.map { id ->
+            async {
+                runCatching { Innertube.relatedPage(body = NextBody(videoId = id))?.getOrNull() }
+                    .onFailure { android.util.Log.w("HomeQuickPicks", "related($id) failed", it) }
+                    .getOrNull()
+            }
+        }.awaitAll()
+    }
+    if (pages.all { it == null }) return@withContext null
+
+    val result = mutableListOf<DynamicHomeSection>()
+
+    // Quick picks: interleave the seeds' related songs so every seed is represented.
+    val songLists = pages.map { it?.songs.orEmpty() }
+    val merged = LinkedHashMap<String, Innertube.SongItem>()
+    val longest = songLists.maxOfOrNull { it.size } ?: 0
+    for (i in 0 until longest) {
+        for (list in songLists) list.getOrNull(i)?.let { merged.putIfAbsent(it.key, it) }
+    }
+    if (merged.isNotEmpty()) {
+        result += DynamicHomeSection(
+            id = "related_songs",
+            title = quickPicksTitle,
+            items = merged.values.take(24).map { DynamicHomeItem.Song(it) }
+        )
+    }
+
+    // The top seed gets the usual albums / artists / playlists shelves ...
+    pages.firstOrNull()?.let { first ->
+        result += relatedPageToSections(
+            related = first.copy(songs = null),
+            quickPicksTitle = quickPicksTitle,
+            relatedAlbumsTitle = relatedAlbumsTitle,
+            similarArtistsTitle = similarArtistsTitle,
+            recommendedPlaylistsTitle = recommendedPlaylistsTitle
+        )
+    }
+    // ... and the other seeds each add one "because you listened to" shelf.
+    seeds.drop(1).forEachIndexed { index, seed ->
+        val page = pages.getOrNull(index + 1) ?: return@forEachIndexed
+        val items = buildList {
+            page.playlists.orEmpty().take(8).forEach { add(DynamicHomeItem.Playlist(it)) }
+            page.albums.orEmpty().take(8).forEach { add(DynamicHomeItem.Album(it)) }
+            page.artists.orEmpty().take(8).forEach { add(DynamicHomeItem.Artist(it)) }
+        }
+        if (items.isNotEmpty()) {
+            result += DynamicHomeSection(
+                id = "because_${seed.id}",
+                title = seed.title,
+                label = "Because you listened to",
+                items = items
+            )
+        }
+    }
+    result
 }
 
 private suspend fun fetchYouTubeMusicHomeSections(): List<DynamicHomeSection>? {
@@ -348,64 +420,41 @@ fun QuickPicks(
             )
         }
 
-        // YT Music home shelves (playlists, mixes, ...). Logged in, YouTube personalises them from the
-        // history the player reports. Logged out they are generic, so the Quick picks row is
-        // rebuilt below from what the user actually listens to and the shelves are kept around it.
-        val homeSections = fetchYouTubeMusicHomeSections()
-        if (AccountPreferences.isLoggedIn && !homeSections.isNullOrEmpty()) {
-            dynamicSectionsResult = Result.success(homeSections)
-            return@LaunchedEffect
-        }
-        if (!homeSections.isNullOrEmpty() && dynamicSectionsResult?.getOrNull().isNullOrEmpty()) {
-            dynamicSectionsResult = Result.success(homeSections)
-        }
-
-        suspend fun handleSong(song: Song?) {
-            if (dynamicSectionsResult == null || trending?.id != song?.id) {
-                val related = withContext(Dispatchers.IO) {
-                    Innertube.relatedPage(
-                        body = NextBody(videoId = (song?.id ?: "J7p4bzqLvCw"))
-                    )?.getOrNull()?.let {
-                        relatedPageToSections(
-                            related = it,
-                            quickPicksTitle = quickPicksTitle,
-                            relatedAlbumsTitle = relatedAlbumsTitle,
-                            similarArtistsTitle = similarArtistsTitle,
-                            recommendedPlaylistsTitle = recommendedPlaylistsTitle
-                        )
-                    }
-                }
-                val personalQuickPicks = related?.firstOrNull { it.id == "related_songs" }
-                dynamicSectionsResult = when {
-                    // Personal Quick picks first, then the YT Music shelves (minus their generic
-                    // songs-only first row, which the personal one replaces).
-                    !homeSections.isNullOrEmpty() && personalQuickPicks != null -> {
-                        val genericFirst = homeSections.firstOrNull()
-                            ?.takeIf { sec -> sec.items.all { it is DynamicHomeItem.Song } }
-                        Result.success(
-                            listOf(personalQuickPicks) + homeSections.filter { it !== genericFirst }
-                        )
-                    }
-                    !homeSections.isNullOrEmpty() -> Result.success(homeSections)
-                    related != null -> Result.success(related)
-                    else -> dynamicSectionsResult ?: Result.success(null)
-                }
+        // Logged in: YouTube builds the home page (Quick picks included) from the history the player
+        // reports, so use it as is.
+        if (AccountPreferences.isLoggedIn) {
+            val homeSections = fetchYouTubeMusicHomeSections()
+            if (!homeSections.isNullOrEmpty()) {
+                dynamicSectionsResult = Result.success(homeSections)
+                return@LaunchedEffect
             }
-            trending = song
         }
 
-        when (DataPreferences.quickPicksSource) {
-            DataPreferences.QuickPicksSource.Trending ->
-                Database
-                    .trending()
-                    .distinctUntilChanged()
-                    .collect { handleSong(it.firstOrNull()) }
+        // Logged out (or the home request failed): build the page from what the user actually
+        // listens to - Quick picks are the related songs of their top / latest songs, and the
+        // shelves below are "because you listened to ..." rows. The anonymous YT home is just
+        // generic regional charts, so it is not used.
+        val seedsFlow = kotlinx.coroutines.flow.combine(
+            Database.trending(),
+            Database.events()
+        ) { top, events ->
+            val recent = events.mapNotNull { it.song }.distinctBy { it.id }.take(3)
+            val ordered =
+                if (DataPreferences.quickPicksSource == DataPreferences.QuickPicksSource.Trending) top + recent
+                else recent + top
+            ordered.distinctBy { it.id }.take(3)
+        }.distinctUntilChanged { old, new -> old.map { it.id } == new.map { it.id } }
 
-            DataPreferences.QuickPicksSource.LastInteraction ->
-                Database
-                    .events()
-                    .distinctUntilChanged()
-                    .collect { handleSong(it.firstOrNull()?.song) }
+        seedsFlow.collect { seeds ->
+            val sections = buildPersonalisedSections(
+                seeds = seeds,
+                quickPicksTitle = quickPicksTitle,
+                relatedAlbumsTitle = relatedAlbumsTitle,
+                similarArtistsTitle = similarArtistsTitle,
+                recommendedPlaylistsTitle = recommendedPlaylistsTitle
+            )
+            if (!sections.isNullOrEmpty()) dynamicSectionsResult = Result.success(sections)
+            trending = seeds.firstOrNull()
         }
     }
 

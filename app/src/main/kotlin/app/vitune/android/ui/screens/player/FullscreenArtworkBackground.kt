@@ -149,6 +149,15 @@ internal fun FullscreenThumbnailBackground(
     // lives), so it matches the video instead of the cover art. Sampling stops once it is captured.
     var canvasFrame by remember(canvasVideoUrl, canvasContent != null) { mutableStateOf<ImageBitmap?>(null) }
     val hasClipFrame by remember(canvasVideoUrl, canvasContent != null) { derivedStateOf { canvasFrame != null } }
+    // Read the first frame straight from the file so the blur doesn't depend on the live player
+    // sample (which never arrived on some devices) and is ready as soon as the canvas is known.
+    LaunchedEffect(canvasVideoUrl) {
+        val url = canvasVideoUrl
+        if (!url.isNullOrBlank() && canvasFrame == null) {
+            val bitmap = app.vitune.android.canvas.fetchCanvasFirstFrame(url)
+            if (bitmap != null && canvasFrame == null) canvasFrame = bitmap.asImageBitmap()
+        }
+    }
     val frameSink: ((ImageBitmap?) -> Unit)? =
         if (canvasFrame == null) {
             { frame: ImageBitmap? -> if (frame != null && canvasFrame == null) canvasFrame = frame }
