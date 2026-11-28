@@ -48,7 +48,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 
 private class CanvasFrameSampler(
     private val intervalMs: Long = 100L,
-    private val maxSide: Int = 48
+    private val maxSide: Int = 256
 ) {
     private var lastSampleMs: Long? = null
 

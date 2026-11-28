@@ -88,7 +88,7 @@ suspend fun Innertube.relatedPage(body: NextBody) = runCatchingCancellable {
         .contents
         ?.sectionListRenderer
 
-    Innertube.RelatedPage(
+    val byTitle = Innertube.RelatedPage(
         songs = sectionListRenderer
             ?.findSectionByTitle("You might also like")
             ?.musicCarouselShelfRenderer
@@ -114,5 +114,31 @@ suspend fun Innertube.relatedPage(body: NextBody) = runCatchingCancellable {
             ?.contents
             ?.mapNotNull(MusicCarouselShelfRenderer.Content::musicTwoRowItemRenderer)
             ?.mapNotNull(Innertube.ArtistItem::from)
+    )
+
+    // YouTube renames / localises these shelf titles, so also classify the shelves by what they
+    // contain (album / artist / playlist browse ids) whenever the title lookup came up empty.
+    val shelves = sectionListRenderer?.contents?.mapNotNull { it.musicCarouselShelfRenderer }.orEmpty()
+    val twoRow = shelves.flatMap { shelf ->
+        shelf.contents.orEmpty().mapNotNull(MusicCarouselShelfRenderer.Content::musicTwoRowItemRenderer)
+    }
+    val songsFallback = shelves.firstNotNullOfOrNull { shelf ->
+        shelf.contents.orEmpty()
+            .mapNotNull(MusicCarouselShelfRenderer.Content::musicResponsiveListItemRenderer)
+            .mapNotNull(Innertube.SongItem::from)
+            .takeIf { it.isNotEmpty() }
+    }
+    val albumsFallback = twoRow.mapNotNull(Innertube.AlbumItem::from)
+        .filter { it.info?.endpoint?.browseId.orEmpty().startsWith("MPRE") }
+    val artistsFallback = twoRow.mapNotNull(Innertube.ArtistItem::from)
+        .filter { it.info?.endpoint?.browseId.orEmpty().startsWith("UC") }
+    val playlistsFallback = twoRow.mapNotNull(Innertube.PlaylistItem::from)
+        .filter { it.info?.endpoint?.browseId.orEmpty().let { id -> id.startsWith("VL") || id.startsWith("PL") } }
+
+    byTitle.copy(
+        songs = byTitle.songs?.takeIf { it.isNotEmpty() } ?: songsFallback,
+        albums = byTitle.albums?.takeIf { it.isNotEmpty() } ?: albumsFallback.takeIf { it.isNotEmpty() },
+        artists = byTitle.artists?.takeIf { it.isNotEmpty() } ?: artistsFallback.takeIf { it.isNotEmpty() },
+        playlists = byTitle.playlists?.takeIf { it.isNotEmpty() } ?: playlistsFallback.takeIf { it.isNotEmpty() },
     )
 }

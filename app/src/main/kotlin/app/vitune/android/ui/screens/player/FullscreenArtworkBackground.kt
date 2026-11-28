@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -337,14 +338,29 @@ internal fun FullscreenThumbnailBackground(
                     animationSpec = tween(400, easing = LinearEasing),
                     label = "fullscreenBleedBlurSource",
                 ) { frame ->
-                    val source = frame ?: shownBitmap
-                    if (source != null) {
-                        FullscreenMirroredBlurCanvas(
-                            artwork = source,
-                            mirrorSeamFraction = seam,
-                            mirrorFadeStart = seamFadeStart,
-                            scrimAlpha = BLURRED_ARTWORK_SCRIM_ALPHA,
-                        )
+                    if (frame != null && visibleArtHeight > 0f && viewport.width > 0) {
+                        // Same progressive blur as the cover Bleed, built from the canvas' own first
+                        // frame (cropped to what the canvas shows in the top of the screen), so the
+                        // blur is a true continuation of the video instead of a blurred overlay.
+                        val art = remember(frame, viewport.width, visibleArtHeight, bleedCanvasHeightPx) {
+                            cropFrameForBleed(frame, viewport.width.toFloat(), visibleArtHeight, bleedCanvasHeightPx)
+                        }
+                        if (art != null) {
+                            FullscreenArtworkBleed(
+                                url = "canvas:$canvasVideoUrl:${viewport.width}:${visibleArtHeight.toInt()}",
+                                artwork = art,
+                                viewport = viewport,
+                            )
+                        }
+                    } else {
+                        val source = shownBitmap
+                        if (source != null) {
+                            FullscreenArtworkBleed(
+                                url = shownUri?.toString() ?: "cover",
+                                artwork = source,
+                                viewport = viewport,
+                            )
+                        }
                     }
                 }
 
@@ -876,4 +892,34 @@ private fun ClipFrameBleed(
             scrimAlpha = BLURRED_ARTWORK_SCRIM_ALPHA,
         )
     }
+}
+
+/**
+ * Crops the canvas' first frame to the part of it that sits in the top [artHeight] pixels of the
+ * screen, given that the video is cover-filled into a [width] x [boxHeight] box.
+ */
+private fun cropFrameForBleed(
+    frame: ImageBitmap,
+    width: Float,
+    artHeight: Float,
+    boxHeight: Float,
+): ImageBitmap? {
+    val fw = frame.width.toFloat()
+    val fh = frame.height.toFloat()
+    if (fw < 2f || fh < 2f || width <= 0f || artHeight <= 0f || boxHeight <= 0f) return null
+    val scale = max(width / fw, boxHeight / fh)
+    val cropW = (width / scale).coerceIn(2f, fw)
+    val x0 = ((fw - cropW) / 2f).coerceAtLeast(0f)
+    val y0 = ((fh - boxHeight / scale) / 2f).coerceAtLeast(0f)
+    val cropH = (artHeight / scale).coerceIn(2f, fh - y0)
+    return runCatching {
+        android.graphics.Bitmap
+            .createBitmap(
+                frame.asAndroidBitmap(),
+                x0.toInt(),
+                y0.toInt(),
+                cropW.toInt().coerceAtLeast(2).coerceAtMost(frame.width - x0.toInt()),
+                cropH.toInt().coerceAtLeast(2).coerceAtMost(frame.height - y0.toInt()),
+            ).asImageBitmap()
+    }.getOrNull()
 }

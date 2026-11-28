@@ -348,35 +348,48 @@ fun QuickPicks(
             )
         }
 
-        // Only a logged-in session gets the personalised YT Music home; the anonymous one is just
-        // generic regional charts and ignores listening history.
-        if (AccountPreferences.isLoggedIn) {
-            val sections = fetchYouTubeMusicHomeSections()
-            if (!sections.isNullOrEmpty()) {
-                dynamicSectionsResult = Result.success(sections)
-                return@LaunchedEffect
-            }
+        // YT Music home shelves (playlists, mixes, ...). Logged in, YouTube personalises them from the
+        // history the player reports. Logged out they are generic, so the Quick picks row is
+        // rebuilt below from what the user actually listens to and the shelves are kept around it.
+        val homeSections = fetchYouTubeMusicHomeSections()
+        if (AccountPreferences.isLoggedIn && !homeSections.isNullOrEmpty()) {
+            dynamicSectionsResult = Result.success(homeSections)
+            return@LaunchedEffect
+        }
+        if (!homeSections.isNullOrEmpty() && dynamicSectionsResult?.getOrNull().isNullOrEmpty()) {
+            dynamicSectionsResult = Result.success(homeSections)
         }
 
         suspend fun handleSong(song: Song?) {
             if (dynamicSectionsResult == null || trending?.id != song?.id) {
-                val sections = withContext(Dispatchers.IO) {
-                    val res = Innertube.relatedPage(
+                val related = withContext(Dispatchers.IO) {
+                    Innertube.relatedPage(
                         body = NextBody(videoId = (song?.id ?: "J7p4bzqLvCw"))
-                    )
-                    res?.map { related ->
-                        related?.let {
-                            relatedPageToSections(
-                                related = it,
-                                quickPicksTitle = quickPicksTitle,
-                                relatedAlbumsTitle = relatedAlbumsTitle,
-                                similarArtistsTitle = similarArtistsTitle,
-                                recommendedPlaylistsTitle = recommendedPlaylistsTitle
-                            )
-                        }
+                    )?.getOrNull()?.let {
+                        relatedPageToSections(
+                            related = it,
+                            quickPicksTitle = quickPicksTitle,
+                            relatedAlbumsTitle = relatedAlbumsTitle,
+                            similarArtistsTitle = similarArtistsTitle,
+                            recommendedPlaylistsTitle = recommendedPlaylistsTitle
+                        )
                     }
                 }
-                dynamicSectionsResult = sections
+                val personalQuickPicks = related?.firstOrNull { it.id == "related_songs" }
+                dynamicSectionsResult = when {
+                    // Personal Quick picks first, then the YT Music shelves (minus their generic
+                    // songs-only first row, which the personal one replaces).
+                    !homeSections.isNullOrEmpty() && personalQuickPicks != null -> {
+                        val genericFirst = homeSections.firstOrNull()
+                            ?.takeIf { sec -> sec.items.all { it is DynamicHomeItem.Song } }
+                        Result.success(
+                            listOf(personalQuickPicks) + homeSections.filter { it !== genericFirst }
+                        )
+                    }
+                    !homeSections.isNullOrEmpty() -> Result.success(homeSections)
+                    related != null -> Result.success(related)
+                    else -> dynamicSectionsResult ?: Result.success(null)
+                }
             }
             trending = song
         }
