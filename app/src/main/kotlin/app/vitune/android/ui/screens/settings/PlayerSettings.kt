@@ -125,6 +125,13 @@ fun PlayerSettings() = with(PlayerPreferences) {
                 )
             }
 
+            SwitchSettingsEntry(
+                title = "Cover morph transitions",
+                text = "Morph album artwork between player, canvas, and lyrics; turn off for simple fades on low-end devices",
+                isChecked = coverMorphTransitions,
+                onCheckedChange = { coverMorphTransitions = it }
+            )
+
         }
 
         SettingsGroup(title = stringResource(R.string.player_bottom_bar_buttons)) {

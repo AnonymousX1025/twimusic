@@ -709,7 +709,7 @@ fun Player(
         // (e.g. next track without one) there is nothing left to animate, so snap back.
         // Portrait Bleed uses the very same morph: the cover box grows into the Bleed window once the
         // canvas is ready (or is already there when static covers use the Bleed style too).
-        val isBleedHero = isFullscreenArtworkStyle && !isLandscape
+        val isBleedHero = isFullscreenArtworkStyle && !isLandscape && coverMorphTransitions
         val canvasProgress = animateFloatAsState(
             targetValue = if (isWideReady || (isBleedHero && isBleedVisible)) 1f else 0f,
             animationSpec = if (isWideLayerPresent || (isBleedHero && isBleedActive)) {
@@ -721,7 +721,10 @@ fun Player(
         )
         // Bleed and the portrait Wide canvas share the translucent controls + bottom bar styling.
         val usesTranslucentUi = isBleedVisible || (!isLandscape && isWideReady)
-        SideEffect { hero.lyricsProgress = { lyricsProgress.value } }
+        SideEffect {
+            hero.lyricsProgress = { lyricsProgress.value }
+            hero.morphEnabled = coverMorphTransitions
+        }
         val isCoverInteractive by remember { derivedStateOf { canvasProgress.value < 0.5f } }
         val heroCoverRadius = with(LocalDensity.current) { thumbnailCornerSize.toPx() }
         val heroHeaderRadius = with(LocalDensity.current) { 12.dp.toPx() }

@@ -71,6 +71,7 @@ private const val HandoffThreshold = 0.999f
 
 @Stable
 class CoverHeroState {
+    var morphEnabled: Boolean = true
     private var root: LayoutCoordinates? = null
     private var cover: LayoutCoordinates? = null
     private var canvas: LayoutCoordinates? = null
@@ -253,6 +254,11 @@ class CoverHeroState {
         coverRadius: Float,
         headerRadius: Float
     ) {
+        if (!morphEnabled) {
+            scope.resetTransform()
+            scope.alpha = ((1f - canvasProgress) * (1f - lyricsProgress)).coerceIn(0f, 1f)
+            return
+        }
         val frame = frameOf(lyricsProgress, canvasProgress, coverRadius, headerRadius)
         if (frame == null) {
             // Not measured yet (or not a portrait layout): behave like a plain fade.
@@ -272,6 +278,11 @@ class CoverHeroState {
         headerRadius: Float,
         squareFlight: Boolean = false
     ) {
+        if (!morphEnabled) {
+            scope.resetTransform()
+            scope.alpha = if (canvasProgress > 0f) (canvasProgress * (1f - lyricsProgress)).coerceIn(0f, 1f) else 0f
+            return
+        }
         val frame = frameOf(lyricsProgress, canvasProgress, coverRadius, headerRadius, squareFlight)
         val natural = frame?.canvas
         if (frame == null || natural == null) {
@@ -280,6 +291,15 @@ class CoverHeroState {
         }
 
         scope.applyWindow(natural = natural, frame = frame, alpha = frame.canvasAlpha)
+    }
+
+    private fun GraphicsLayerScope.resetTransform() {
+        scaleX = 1f
+        scaleY = 1f
+        translationX = 0f
+        translationY = 0f
+        clip = false
+        shape = RectangleShape
     }
 
     private fun GraphicsLayerScope.applyWindow(natural: Rect, frame: Frame, alpha: Float) {
