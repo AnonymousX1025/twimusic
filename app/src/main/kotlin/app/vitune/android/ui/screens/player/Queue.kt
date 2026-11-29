@@ -258,21 +258,23 @@ fun Queue(
             ) {
                 if (PlayerPreferences.showQueueSwipeIndicator) {
                     val handleColor = if (isTranslucentBar) {
-                        Color.White.copy(alpha = 0.45f)
+                        Color.White.copy(alpha = 0.4f)
                     } else {
-                        colorPalette.textDisabled.copy(alpha = 0.45f)
+                        colorPalette.textDisabled.copy(alpha = 0.4f)
                     }
                     Box(
                         modifier = Modifier
-                            .padding(top = 5.dp)
+                            .padding(top = 10.dp)
                             .align(Alignment.TopCenter)
-                            .size(width = 32.dp, height = 3.5.dp)
+                            .size(width = 36.dp, height = 4.dp)
                             .background(handleColor, CircleShape)
                     )
                 }
 
                 Row(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .let { if (PlayerPreferences.showQueueSwipeIndicator) it.padding(top = 10.dp) else it },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
