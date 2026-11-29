@@ -129,12 +129,42 @@ fun LoginScreen(
     var selectedAccount by remember { mutableStateOf<YouTubeAccount?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    BackHandler {
+    var canGoBack by remember { mutableStateOf(false) }
+    var isDismissing by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = !isDismissing && canGoBack) {
         if (webViewRef?.canGoBack() == true) {
             webViewRef?.goBack()
         } else {
+            canGoBack = false
+        }
+    }
+
+    suspend fun dismissLogin() {
+        withContext(Dispatchers.Main) {
+            isDismissing = true
+            canGoBack = false
+            kotlinx.coroutines.android.awaitFrame()
             onDismiss()
         }
+    }
+
+    fun mergeCookies(vararg cookieHeaders: String?): String {
+        val merged = LinkedHashMap<String, String>()
+        for (header in cookieHeaders) {
+            if (header.isNullOrBlank()) continue
+            for (part in header.split(";")) {
+                val trimmed = part.trim()
+                val eq = trimmed.indexOf('=')
+                if (eq > 0) {
+                    val key = trimmed.substring(0, eq).trim()
+                    if (key.isNotEmpty() && !merged.containsKey(key)) {
+                        merged[key] = trimmed
+                    }
+                }
+            }
+        }
+        return AccountPreferences.sanitizeHeaderValue(merged.values.joinToString("; "))
     }
 
     suspend fun extractAuthData(webView: WebView?): AuthData? {
@@ -143,12 +173,12 @@ fun LoginScreen(
 
         repeat(20) {
             val cm = CookieManager.getInstance()
-            val rawCookie = listOfNotNull(
+            val rawCookie = mergeCookies(
                 cm.getCookie("https://music.youtube.com"),
                 cm.getCookie("https://youtube.com"),
                 cm.getCookie("https://www.youtube.com"),
                 cm.getCookie(".youtube.com")
-            ).joinToString("; ")
+            )
 
             val cookieMap = runCatching { parseCookieString(rawCookie) }.getOrDefault(emptyMap())
             hasAuthCookie = "SAPISID" in cookieMap || "__Secure-3PAPISID" in cookieMap || "__Secure-1PAPISID" in cookieMap
@@ -182,7 +212,11 @@ fun LoginScreen(
 
                 if (!json.isNullOrBlank() && json != "null") {
                     runCatching {
-                        val cleanedJson = json.removeSurrounding("\"").replace("\\\"", "\"").replace("\\\\", "\\")
+                        val cleanedJson = runCatching {
+                            kotlinx.serialization.json.Json.decodeFromString<String>(json)
+                        }.getOrElse {
+                            json.removeSurrounding("\"").replace("\\\"", "\"").replace("\\\\", "\\")
+                        }
                         val obj = kotlinx.serialization.json.Json.parseToJsonElement(cleanedJson) as? kotlinx.serialization.json.JsonObject
                         visitorData = obj?.get("visitorData")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeUnless { c -> c == "null" } }
                         dataSyncId = obj?.get("dataSyncId")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeUnless { c -> c == "null" } }
@@ -190,10 +224,13 @@ fun LoginScreen(
                     }
                 }
 
+                val cleanDataSyncId = dataSyncId.orEmpty().let { raw ->
+                    raw.substringBefore("||").takeIf { it.isNotBlank() } ?: raw.substringAfter("||", "")
+                }
                 return AuthData(
                     cookie = rawCookie,
-                    visitorData = visitorData ?: YouTube.visitorData.orEmpty(),
-                    dataSyncId = dataSyncId.orEmpty().substringBefore("||"),
+                    visitorData = visitorData?.takeIf { it.isNotBlank() } ?: YouTube.visitorData.orEmpty(),
+                    dataSyncId = cleanDataSyncId,
                     authUser = authUser.filter(Char::isDigit).ifBlank { "0" },
                 )
             }
@@ -206,24 +243,31 @@ fun LoginScreen(
 
     suspend fun finalizeLogin(authData: AuthData) {
         loginStage = LoginStage.Completing
+        val resolvedVisitorData = authData.visitorData.takeIf { it.isNotBlank() }
+            ?: withContext(Dispatchers.IO) { YouTube.visitorData().getOrNull() }
+        val resolvedDataSyncId = authData.dataSyncId.takeIf { it.isNotBlank() }
+
         YouTube.cookie = authData.cookie
-        YouTube.visitorData = authData.visitorData
-        YouTube.dataSyncId = authData.dataSyncId
+        YouTube.visitorData = resolvedVisitorData
+        YouTube.dataSyncId = resolvedDataSyncId
         YouTube.authUser = authData.authUser
 
         // Save credentials immediately — don't block on accountInfo()
         withContext(Dispatchers.Main) {
             AccountPreferences.innerTubeCookie = authData.cookie
-            AccountPreferences.visitorData = authData.visitorData
-            AccountPreferences.dataSyncId = authData.dataSyncId
+            AccountPreferences.visitorData = resolvedVisitorData.orEmpty()
+            AccountPreferences.dataSyncId = resolvedDataSyncId.orEmpty()
             AccountPreferences.innerTubeAuthUser = authData.authUser
+            AccountPreferences.useLoginForBrowse = true
 
             app.vitune.providers.innertube.Innertube.cookie = authData.cookie
-            app.vitune.providers.innertube.Innertube.visitorData = authData.visitorData
-            app.vitune.providers.innertube.Innertube.dataSyncId = authData.dataSyncId
+            app.vitune.providers.innertube.Innertube.visitorData = resolvedVisitorData
+            app.vitune.providers.innertube.Innertube.dataSyncId = resolvedDataSyncId
             app.vitune.providers.innertube.Innertube.authUser = authData.authUser
+        }
 
-            CookieManager.getInstance().flush()
+        withContext(Dispatchers.IO) {
+            runCatching { CookieManager.getInstance().flush() }
         }
 
         // Fetch account info in background — if it fails, we still have a valid session
@@ -253,15 +297,15 @@ fun LoginScreen(
         withContext(Dispatchers.Main) {
             app.vitune.android.utils.YouTubeSync.schedulePeriodicSync(context)
             app.vitune.android.utils.YouTubeSync.syncAllAsync(context)
-            onDismiss()
         }
+        dismissLogin()
     }
 
     suspend fun checkAvailableAccounts(authData: AuthData) {
         loginStage = LoginStage.CheckingAccounts
         YouTube.cookie = authData.cookie
-        YouTube.visitorData = authData.visitorData
-        YouTube.dataSyncId = authData.dataSyncId
+        YouTube.visitorData = authData.visitorData.takeIf { it.isNotBlank() }
+        YouTube.dataSyncId = authData.dataSyncId.takeIf { it.isNotBlank() }
         YouTube.authUser = authData.authUser
 
         val availableAccounts = withTimeoutOrNull(8_000) {
@@ -323,7 +367,7 @@ fun LoginScreen(
                     HeaderIconButton(
                         icon = R.drawable.chevron_back,
                         color = colorPalette.text,
-                        onClick = onDismiss
+                        onClick = { coroutineScope.launch { dismissLogin() } }
                     )
                 }
             )
@@ -353,7 +397,12 @@ fun LoginScreen(
                                     return true
                                 }
 
+                                override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                                    canGoBack = view.canGoBack()
+                                }
+
                                 override fun onPageFinished(view: WebView, url: String?) {
+                                    canGoBack = view.canGoBack()
                                     val pageUri = url?.let(Uri::parse)
                                     if (pageUri?.scheme == "https" && pageUri.host == "music.youtube.com") {
                                         val cookie = CookieManager.getInstance().getCookie("https://music.youtube.com").orEmpty()
@@ -372,9 +421,10 @@ fun LoginScreen(
                             }
                             addJavascriptInterface(jsInterface, "Android")
                             webViewRef = this
+                            val cm = CookieManager.getInstance()
+                            cm.setAcceptCookie(true)
+                            cm.setAcceptThirdPartyCookies(this, true)
                             if (isSwitchingChannel) {
-                                val cm = CookieManager.getInstance()
-                                cm.setAcceptCookie(true)
                                 com.metrolist.innertube.utils.parseCookieString(YouTube.cookie.orEmpty()).forEach { (name, value) ->
                                     cm.setCookie("https://music.youtube.com", "$name=$value; Domain=.youtube.com; Path=/; Secure")
                                 }
@@ -384,7 +434,7 @@ fun LoginScreen(
                                 if (isSwitchingChannel) {
                                     "https://music.youtube.com"
                                 } else {
-                                    "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com"
+                                    "https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube&passive=true&continue=https%3A%2F%2Fmusic.youtube.com"
                                 }
                             )
                         }

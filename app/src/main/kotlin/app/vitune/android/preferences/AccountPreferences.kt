@@ -29,6 +29,7 @@ object AccountPreferences : GlobalPreferencesHolder() {
     var accountChannelHandle by string("")
     var useLoginForBrowse by boolean(true)
     var reportHistory by boolean(true)
+    var lastSyncTimestamp by long(0L)
 
     val isLoggedIn: Boolean
         get() = innerTubeCookie.isNotBlank() && ("SAPISID" in innerTubeCookie || "SID" in innerTubeCookie || innerTubeCookie.length > 20)
