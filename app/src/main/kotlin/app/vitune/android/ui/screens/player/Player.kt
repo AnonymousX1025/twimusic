@@ -1002,7 +1002,7 @@ fun Player(
                     .fillMaxSize()
                     .graphicsLayer {
                         // Alpha 0 layers are skipped by the renderer, so this costs no GPU time at all.
-                        alpha = if (isBleedVisible && fullscreenBgAlpha() >= 0.999f) 0f else 1f
+                        alpha = if (layoutState.collapsed || (isBleedVisible && fullscreenBgAlpha() >= 0.999f)) 0f else 1f
                     }
             ) {
             when (playerBackgroundStyle) {

@@ -205,16 +205,21 @@ private suspend fun buildPersonalisedSections(
         )
     }
 
-    // The top seed gets the usual albums / artists / playlists shelves ...
-    pages.firstOrNull()?.let { first ->
-        result += relatedPageToSections(
-            related = first.copy(songs = null),
-            quickPicksTitle = quickPicksTitle,
-            relatedAlbumsTitle = relatedAlbumsTitle,
-            similarArtistsTitle = similarArtistsTitle,
-            recommendedPlaylistsTitle = recommendedPlaylistsTitle
-        )
-    }
+    // Build the usual albums / artists / playlists shelves from the seeds (preferring the top seed,
+    // falling back to other seeds so they are never dropped if the top seed omits them).
+    val combinedRelated = Innertube.RelatedPage(
+        songs = null,
+        albums = pages.flatMap { it?.albums.orEmpty() }.distinctBy { it.key }.take(12).ifEmpty { null },
+        artists = pages.flatMap { it?.artists.orEmpty() }.distinctBy { it.key }.take(12).ifEmpty { null },
+        playlists = pages.flatMap { it?.playlists.orEmpty() }.distinctBy { it.key }.take(12).ifEmpty { null }
+    )
+    result += relatedPageToSections(
+        related = combinedRelated,
+        quickPicksTitle = quickPicksTitle,
+        relatedAlbumsTitle = relatedAlbumsTitle,
+        similarArtistsTitle = similarArtistsTitle,
+        recommendedPlaylistsTitle = recommendedPlaylistsTitle
+    )
     // ... and the other seeds each add one "because you listened to" shelf.
     seeds.drop(1).forEachIndexed { index, seed ->
         val page = pages.getOrNull(index + 1) ?: return@forEachIndexed
@@ -426,7 +431,12 @@ fun QuickPicks(
         if (AccountPreferences.isLoggedIn) {
             val homeSections = fetchYouTubeMusicHomeSections()
             if (!homeSections.isNullOrEmpty()) {
-                val baseSections = dynamicSectionsResult?.getOrNull().orEmpty().ifEmpty {
+                val existing = dynamicSectionsResult?.getOrNull().orEmpty()
+                val hasRelatedShelves = existing.any { it.id == "related_albums" } &&
+                    existing.any { it.id == "related_artists" }
+                val baseSections = if (hasRelatedShelves) {
+                    existing
+                } else {
                     val topSeed = withContext(Dispatchers.IO) {
                         Database.trending().firstOrNull()?.firstOrNull()
                             ?: Database.events().firstOrNull()?.firstOrNull()?.song
@@ -439,7 +449,7 @@ fun QuickPicks(
                             )?.getOrNull()
                         }.getOrNull()
                     }
-                    if (related != null) {
+                    val fetchedBase = if (related != null) {
                         relatedPageToSections(
                             related = related,
                             quickPicksTitle = quickPicksTitle,
@@ -448,11 +458,10 @@ fun QuickPicks(
                             recommendedPlaylistsTitle = recommendedPlaylistsTitle
                         )
                     } else emptyList()
+                    (existing + fetchedBase).distinctBy { it.id }
                 }
-                val hasQuickPicks = baseSections.any { it.id == "related_songs" }
-                val extraSections = if (hasQuickPicks) {
-                    homeSections.filterNot { it.title.equals(quickPicksTitle, ignoreCase = true) }
-                } else homeSections
+                val baseTitles = baseSections.map { it.title.lowercase() }.toSet()
+                val extraSections = homeSections.filterNot { it.title.lowercase() in baseTitles }
                 dynamicSectionsResult = Result.success((baseSections + extraSections).distinctBy { it.id })
                 return@LaunchedEffect
             }
@@ -481,7 +490,21 @@ fun QuickPicks(
                 similarArtistsTitle = similarArtistsTitle,
                 recommendedPlaylistsTitle = recommendedPlaylistsTitle
             )
-            if (!sections.isNullOrEmpty()) dynamicSectionsResult = Result.success(sections)
+            if (!sections.isNullOrEmpty()) {
+                val previous = dynamicSectionsResult?.getOrNull().orEmpty()
+                val sectionIds = sections.map { it.id }.toSet()
+                val preservedRelated = previous.filter {
+                    it.id in setOf("related_albums", "related_artists", "related_playlists") &&
+                        it.id !in sectionIds
+                }
+                val mergedSections = if (preservedRelated.isEmpty()) {
+                    sections
+                } else {
+                    val (head, tail) = sections.partition { !it.id.startsWith("because_") }
+                    head + preservedRelated + tail
+                }
+                dynamicSectionsResult = Result.success(mergedSections)
+            }
             trending = seeds.firstOrNull()
         }
     }
