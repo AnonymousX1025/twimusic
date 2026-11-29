@@ -59,8 +59,15 @@ import app.vitune.android.utils.medium
 import app.vitune.android.utils.secondary
 import app.vitune.android.utils.semiBold
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.saveable.rememberSaveable
 import app.vitune.android.ui.components.themed.TextFieldDialog
+import app.vitune.android.ui.theme.LocalIsExpressiveTheme
 import app.vitune.core.ui.LocalAppearance
 import app.vitune.core.ui.surface
 import com.metrolist.innertube.YouTube
@@ -139,22 +146,27 @@ fun AccountSettings(
         )
     }
 
+    val isExpressive = LocalIsExpressiveTheme.current
+
     SettingsGroup(title = stringResource(R.string.youtube_account)) {
         if (isLoggedIn) {
+            val cardShape = RoundedCornerShape(if (isExpressive) 24.dp else 12.dp)
+            val cardBackground = if (isExpressive) colorPalette.background1 else colorPalette.surface
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colorPalette.surface)
+                    .clip(cardShape)
+                    .background(cardBackground)
                     .padding(16.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
+                            .size(if (isExpressive) 48.dp else 44.dp)
+                            .clip(if (isExpressive) RoundedCornerShape(16.dp) else CircleShape)
                             .background(colorPalette.accent)
                     ) {
                         BasicText(
@@ -176,13 +188,15 @@ fun AccountSettings(
                             BasicText(
                                 text = accountHandle,
                                 style = typography.xs.secondary.color(colorPalette.textSecondary),
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         } else if (accountEmail.isNotBlank()) {
                             BasicText(
                                 text = accountEmail,
                                 style = typography.xs.secondary.color(colorPalette.textSecondary),
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -190,51 +204,141 @@ fun AccountSettings(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                SecondaryTextButton(
-                    text = if (isSyncing) syncStatus.ifBlank { "Syncing..." } else "Sync Library with YouTube Music",
-                    enabled = !isSyncing,
-                    onClick = {
-                        coroutineScope.launch {
-                            YouTubeSync.syncAll(context)
+                val onLogout: () -> Unit = {
+                    AccountPreferences.clear()
+                    YouTube.cookie = null
+                    YouTube.visitorData = null
+                    YouTube.dataSyncId = null
+                    YouTube.authUser = "0"
+                    app.vitune.providers.innertube.Innertube.cookie = null
+                    app.vitune.providers.innertube.Innertube.visitorData = null
+                    CookieManager.getInstance().removeAllCookies(null)
+                    YouTubeSync.cancelPeriodicSync(context)
+                    isLoggedIn = false
+                    accountName = ""
+                    accountHandle = ""
+                    accountEmail = ""
+                }
+
+                if (isExpressive) {
+                    val expressiveShape = RoundedCornerShape(16.dp)
+                    Button(
+                        onClick = { coroutineScope.launch { YouTubeSync.syncAll(context) } },
+                        enabled = !isSyncing,
+                        shape = expressiveShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colorPalette.accent,
+                            contentColor = colorPalette.onAccent,
+                            disabledContainerColor = colorPalette.background2,
+                            disabledContentColor = colorPalette.textDisabled
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        BasicText(
+                            text = if (isSyncing) syncStatus.ifBlank { "Syncing..." } else "Sync Library with YouTube Music",
+                            style = typography.xs.semiBold.color(colorPalette.onAccent),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        FilledTonalButton(
+                            onClick = { onNavigateToLogin(true) },
+                            shape = expressiveShape,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = colorPalette.background2,
+                                contentColor = colorPalette.text
+                            ),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            BasicText(
+                                text = stringResource(R.string.switch_account),
+                                style = typography.xxs.medium.color(colorPalette.text),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                        FilledTonalButton(
+                            onClick = { showTokenDialog = true },
+                            shape = expressiveShape,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = colorPalette.background2,
+                                contentColor = colorPalette.text
+                            ),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            BasicText(
+                                text = "Token Login",
+                                style = typography.xxs.medium.color(colorPalette.text),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    OutlinedButton(
+                        onClick = onLogout,
+                        shape = expressiveShape,
+                        border = BorderStroke(1.dp, colorPalette.red.copy(alpha = 0.5f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colorPalette.red),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        BasicText(
+                            text = stringResource(R.string.log_out),
+                            style = typography.xxs.semiBold.color(colorPalette.red),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
                     SecondaryTextButton(
-                        text = stringResource(R.string.switch_account),
-                        onClick = { onNavigateToLogin(true) },
-                        modifier = Modifier.weight(1f)
+                        text = if (isSyncing) syncStatus.ifBlank { "Syncing..." } else "Sync Library with YouTube Music",
+                        enabled = !isSyncing,
+                        onClick = { coroutineScope.launch { YouTubeSync.syncAll(context) } },
+                        alternative = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    SecondaryTextButton(
-                        text = "Token Login",
-                        onClick = { showTokenDialog = true },
-                        modifier = Modifier.weight(1f)
-                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        SecondaryTextButton(
+                            text = stringResource(R.string.switch_account),
+                            onClick = { onNavigateToLogin(true) },
+                            alternative = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        SecondaryTextButton(
+                            text = "Token Login",
+                            onClick = { showTokenDialog = true },
+                            alternative = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
                     SecondaryTextButton(
                         text = stringResource(R.string.log_out),
-                        onClick = {
-                            AccountPreferences.clear()
-                            YouTube.cookie = null
-                            YouTube.visitorData = null
-                            YouTube.dataSyncId = null
-                            YouTube.authUser = "0"
-                            app.vitune.providers.innertube.Innertube.cookie = null
-                            app.vitune.providers.innertube.Innertube.visitorData = null
-                            CookieManager.getInstance().removeAllCookies(null)
-                            YouTubeSync.cancelPeriodicSync(context)
-                            isLoggedIn = false
-                            accountName = ""
-                            accountHandle = ""
-                            accountEmail = ""
-                        },
-                        modifier = Modifier.weight(1f)
+                        onClick = onLogout,
+                        alternative = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
@@ -256,12 +360,15 @@ fun AccountSettings(
                 onCheckedChange = { AccountPreferences.reportHistory = it }
             )
         } else {
+            val cardShape = RoundedCornerShape(if (isExpressive) 24.dp else 12.dp)
+            val cardBackground = if (isExpressive) colorPalette.background1 else colorPalette.surface
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colorPalette.surface)
+                    .clip(cardShape)
+                    .background(cardBackground)
                     .padding(16.dp)
             ) {
                 BasicText(
@@ -274,17 +381,59 @@ fun AccountSettings(
                     style = typography.xs.secondary.color(colorPalette.textSecondary)
                 )
                 Spacer(modifier = Modifier.height(16.dp))
-                SecondaryTextButton(
-                    text = stringResource(R.string.sign_in_youtube),
-                    onClick = { onNavigateToLogin(false) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                SecondaryTextButton(
-                    text = "Add Account by Token / Cookie",
-                    onClick = { showTokenDialog = true },
-                    modifier = Modifier.fillMaxWidth()
-                )
+
+                if (isExpressive) {
+                    val expressiveShape = RoundedCornerShape(16.dp)
+                    Button(
+                        onClick = { onNavigateToLogin(false) },
+                        shape = expressiveShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colorPalette.accent,
+                            contentColor = colorPalette.onAccent
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        BasicText(
+                            text = stringResource(R.string.sign_in_youtube),
+                            style = typography.xs.semiBold.color(colorPalette.onAccent),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FilledTonalButton(
+                        onClick = { showTokenDialog = true },
+                        shape = expressiveShape,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = colorPalette.background2,
+                            contentColor = colorPalette.text
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        BasicText(
+                            text = "Add Account by Token / Cookie",
+                            style = typography.xxs.medium.color(colorPalette.text),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    SecondaryTextButton(
+                        text = stringResource(R.string.sign_in_youtube),
+                        onClick = { onNavigateToLogin(false) },
+                        alternative = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SecondaryTextButton(
+                        text = "Add Account by Token / Cookie",
+                        onClick = { showTokenDialog = true },
+                        alternative = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
     }
