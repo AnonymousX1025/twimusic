@@ -610,8 +610,11 @@ fun QuickPicks(
                                     }
                                 }
 
+                                val sectionSongs = remember(section.items) {
+                                    section.items.filterIsInstance<DynamicHomeItem.Song>().distinctBy { it.key }
+                                }
                                 items(
-                                    items = section.items.filterIsInstance<DynamicHomeItem.Song>(),
+                                    items = sectionSongs,
                                     key = { "${section.id}_${it.key}" }
                                 ) { item ->
                                     val song = item.song
@@ -647,9 +650,12 @@ fun QuickPicks(
                                 }
                             }
                         } else {
+                            val distinctItems = remember(section.items) {
+                                section.items.distinctBy { it.key }
+                            }
                             LazyRow(contentPadding = endPaddingValues) {
                                 items(
-                                    items = section.items,
+                                    items = distinctItems,
                                     key = { "${section.id}_${it.key}" }
                                 ) { item ->
                                     when (item) {
