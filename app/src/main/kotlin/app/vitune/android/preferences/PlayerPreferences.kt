@@ -79,7 +79,7 @@ object PlayerPreferences : GlobalPreferencesHolder() {
         Wide(displayName = { stringResource(R.string.canvas_style_wide) }),
         FullscreenArtwork(displayName = { stringResource(R.string.canvas_style_fullscreen_artwork) })
     }
-    var canvasStyle by enum(CanvasStyle.Wide)
+    var canvasStyle by enum(CanvasStyle.FullscreenArtwork)
     // Wide / Bleed only: also show covers that have no canvas in the canvas style
     var canvasStyleForStaticCovers by boolean(false)
     var pauseCanvasWithSong by boolean(true)
