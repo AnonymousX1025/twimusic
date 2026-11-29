@@ -206,8 +206,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
     private val stateBuilder
         get() = PlaybackState.Builder().setActions(
-            defaultActions.let {
-                if (isAtLeastAndroid12) it or PlaybackState.ACTION_SET_PLAYBACK_SPEED else it
+            if (::listenTogetherManager.isInitialized && listenTogetherManager.isGuestPlaybackLocked) {
+                0L
+            } else {
+                defaultActions.let {
+                    if (isAtLeastAndroid12) it or PlaybackState.ACTION_SET_PLAYBACK_SPEED else it
+                }
             }
         ).addCustomAction(
             PlaybackState.CustomAction.Builder(
@@ -1122,46 +1126,69 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 .setDeleteIntent(broadcastPendingIntent<NotificationDismissReceiver>())
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
-                .addAction(
-                    R.drawable.play_skip_back,
-                    getString(R.string.skip_back),
-                    notificationActionReceiver.previous.pendingIntent
-                )
-                .let {
-                    if (player.shouldBePlaying) {
-                        it.addAction(
-                            R.drawable.pause,
-                            getString(R.string.pause),
-                            notificationActionReceiver.pause.pendingIntent
-                        )
+                .let { builder ->
+                    if (listenTogetherManager.isGuestPlaybackLocked) {
+                        val isMuted = player.volume == 0f
+                        builder
+                            .addAction(
+                                if (isMuted) R.drawable.volume_mute else R.drawable.volume_up,
+                                if (isMuted) "Unmute" else "Mute",
+                                notificationActionReceiver.mute.pendingIntent
+                            )
+                            .addAction(
+                                if (isLikedState.value) R.drawable.heart else R.drawable.heart_outline,
+                                getString(R.string.like),
+                                notificationActionReceiver.like.pendingIntent
+                            )
+                            .setStyle(
+                                androidx.media.app.NotificationCompat.MediaStyle()
+                                    .setShowActionsInCompactView(0, 1)
+                                    .setMediaSession(MediaSessionCompat.Token.fromToken(mediaSession.sessionToken))
+                            )
                     } else {
-                        it.addAction(
-                            R.drawable.play,
-                            getString(R.string.play),
-                            notificationActionReceiver.play.pendingIntent
-                        )
+                        builder
+                            .addAction(
+                                R.drawable.play_skip_back,
+                                getString(R.string.skip_back),
+                                notificationActionReceiver.previous.pendingIntent
+                            )
+                            .let {
+                                if (player.shouldBePlaying) {
+                                    it.addAction(
+                                        R.drawable.pause,
+                                        getString(R.string.pause),
+                                        notificationActionReceiver.pause.pendingIntent
+                                    )
+                                } else {
+                                    it.addAction(
+                                        R.drawable.play,
+                                        getString(R.string.play),
+                                        notificationActionReceiver.play.pendingIntent
+                                    )
+                                }
+                            }
+                            .addAction(
+                                R.drawable.play_skip_forward,
+                                getString(R.string.skip_forward),
+                                notificationActionReceiver.next.pendingIntent
+                            )
+                            .addAction(
+                                if (isLikedState.value) R.drawable.heart else R.drawable.heart_outline,
+                                getString(R.string.like),
+                                notificationActionReceiver.like.pendingIntent
+                            )
+                            .addAction(
+                                if (PlayerPreferences.trackLoopEnabled) R.drawable.repeat_on else R.drawable.repeat,
+                                getString(R.string.queue_loop),
+                                notificationActionReceiver.loop.pendingIntent
+                            )
+                            .setStyle(
+                                androidx.media.app.NotificationCompat.MediaStyle()
+                                    .setShowActionsInCompactView(0, 1, 2)
+                                    .setMediaSession(MediaSessionCompat.Token.fromToken(mediaSession.sessionToken))
+                            )
                     }
                 }
-                .addAction(
-                    R.drawable.play_skip_forward,
-                    getString(R.string.skip_forward),
-                    notificationActionReceiver.next.pendingIntent
-                )
-                .addAction(
-                    if (isLikedState.value) R.drawable.heart else R.drawable.heart_outline,
-                    getString(R.string.like),
-                    notificationActionReceiver.like.pendingIntent
-                )
-                .addAction(
-                    if (PlayerPreferences.trackLoopEnabled) R.drawable.repeat_on else R.drawable.repeat,
-                    getString(R.string.queue_loop),
-                    notificationActionReceiver.loop.pendingIntent
-                )
-                .setStyle(
-                    androidx.media.app.NotificationCompat.MediaStyle()
-                        .setShowActionsInCompactView(0, 1, 2)
-                        .setMediaSession(MediaSessionCompat.Token.fromToken(mediaSession.sessionToken))
-                )
         }
     }
 
@@ -1410,16 +1437,17 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         override fun onSeekTo(pos: Long) = if (locked) Unit else player.seekTo(pos)
         override fun onStop() = if (locked) Unit else player.pause()
-        override fun onRewind() = player.seekToDefaultPosition()
+        override fun onRewind() = if (locked) Unit else player.seekToDefaultPosition()
         override fun onSkipToQueueItem(id: Long) =
-            runCatching { player.seekToDefaultPosition(id.toInt()) }.let { }
+            if (locked) Unit else runCatching { player.seekToDefaultPosition(id.toInt()) }.let { }
 
         override fun onSetPlaybackSpeed(speed: Float) {
+            if (locked) return
             PlayerPreferences.speed = speed.coerceIn(0.01f..2f)
         }
 
         override fun onPlayFromSearch(query: String?, extras: Bundle?) {
-            if (query.isNullOrBlank()) return
+            if (locked || query.isNullOrBlank()) return
             binder.playFromSearch(query)
         }
 
@@ -1427,7 +1455,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             super.onCustomAction(action, extras)
             when (action) {
                 LIKE_ACTION -> likeAction()
-                LOOP_ACTION -> loopAction()
+                LOOP_ACTION -> if (!locked) loopAction()
             }
         }
     }
@@ -1435,22 +1463,26 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     inner class NotificationActionReceiver internal constructor() :
         ActionReceiver("app.vitune.android") {
         val pause by action { _, _ ->
-            player.pause()
+            if (!listenTogetherManager.isGuestPlaybackLocked) player.pause()
         }
         val play by action { _, _ ->
-            player.play()
+            if (!listenTogetherManager.isGuestPlaybackLocked) player.play()
         }
         val next by action { _, _ ->
-            player.forceSeekToNext()
+            if (!listenTogetherManager.isGuestPlaybackLocked) player.forceSeekToNext()
         }
         val previous by action { _, _ ->
-            player.forceSeekToPrevious()
+            if (!listenTogetherManager.isGuestPlaybackLocked) player.forceSeekToPrevious()
+        }
+        val mute by action { _, _ ->
+            player.volume = if (player.volume == 0f) 1f else 0f
+            updateNotification()
         }
         val like by action { _, _ ->
             likeAction()
         }
         val loop by action { _, _ ->
-            loopAction()
+            if (!listenTogetherManager.isGuestPlaybackLocked) loopAction()
         }
     }
 

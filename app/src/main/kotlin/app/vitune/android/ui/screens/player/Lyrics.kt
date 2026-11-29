@@ -780,9 +780,11 @@ fun Lyrics(
                                             indication = ripple(bounded = false),
                                             interactionSource = remember { MutableInteractionSource() },
                                             onClick = {
-                                                binder?.player?.seekTo(entry.time)
-                                                coroutineScope.launch {
-                                                    performSmoothPageScroll(index, duration = 800)
+                                                if (binder?.listenTogether?.isGuestPlaybackLocked != true) {
+                                                    binder?.player?.seekTo(entry.time)
+                                                    coroutineScope.launch {
+                                                        performSmoothPageScroll(index, duration = 800)
+                                                    }
                                                 }
                                             }
                                         )
@@ -815,10 +817,14 @@ fun Lyrics(
                                     currentPositionMs.toInt().coerceAtLeast(0)
                                 },
                                 onLineClicked = { line ->
-                                    binder?.player?.seekTo(line.start.toLong() + (lyrics?.startTime ?: 0L))
+                                    if (binder?.listenTogether?.isGuestPlaybackLocked != true) {
+                                        binder?.player?.seekTo(line.start.toLong() + (lyrics?.startTime ?: 0L))
+                                    }
                                 },
                                 onLinePressed = { line ->
-                                    binder?.player?.seekTo(line.start.toLong() + (lyrics?.startTime ?: 0L))
+                                    if (binder?.listenTogether?.isGuestPlaybackLocked != true) {
+                                        binder?.player?.seekTo(line.start.toLong() + (lyrics?.startTime ?: 0L))
+                                    }
                                 },
                                 modifier = Modifier.fillMaxSize(),
                                 textColor = colorPalette.text,

@@ -216,169 +216,140 @@ private fun ClassicControls(
         )
         Spacer(modifier = Modifier.weight(1f))
         val isGuest = binder.listenTogether.isGuestPlaybackLocked
+        var isMuted by remember { mutableStateOf(binder.player.volume == 0f) }
 
-        if (isGuest) {
-            var isMuted by remember { mutableStateOf(binder.player.volume == 0f) }
-            val muteButton: @Composable () -> Unit = {
-                IconButton(
-                    icon = if (isMuted) R.drawable.volume_mute else R.drawable.volume_up,
-                    color = colorPalette.text,
-                    onClick = {
-                        if (binder.player.volume == 0f) {
-                            binder.player.volume = 1f
-                            isMuted = false
-                        } else {
-                            binder.player.volume = 0f
-                            isMuted = true
-                        }
-                    },
-                    modifier = Modifier.size(24.dp)
-                )
+        AnimatedVisibility(
+            visible = isLandscape || !isShowingLyrics,
+            enter = fadeIn(tween(350, easing = FastOutSlowInEasing)) + expandVertically(tween(350, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(300, easing = FastOutSlowInEasing)) + shrinkVertically(tween(300, easing = FastOutSlowInEasing))
+        ) {
+            SeekBar(
+                binder = binder,
+                position = position,
+                media = media,
+                alwaysShowDuration = true
+            )
+        }
+        Spacer(modifier = Modifier.weight(1f))
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            IconButton(
+                icon = if (likedAt == null) R.drawable.heart_outline else R.drawable.heart,
+                color = colorPalette.favoritesIcon,
+                onClick = {
+                    setLikedAt(if (likedAt == null) System.currentTimeMillis() else null)
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .size(24.dp)
+            )
+
+            IconButton(
+                icon = R.drawable.play_skip_back,
+                color = if (isGuest) colorPalette.textDisabled.copy(alpha = 0.38f) else colorPalette.text,
+                enabled = !isGuest,
+                onClick = { if (!isGuest) binder.player.forceSeekToPrevious() },
+                modifier = Modifier
+                    .weight(1f)
+                    .size(24.dp)
+            )
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            val isExpressiveTheme = app.vitune.android.ui.theme.LocalIsExpressiveTheme.current
+            val centerIconColor = when {
+                isExpressiveTheme -> colorPalette.onAccent
+                isBleedMode -> colorPalette.onAccent
+                else -> Color(0xff16171d)
             }
-            val likeButton: @Composable () -> Unit = {
-                IconButton(
-                    icon = if (likedAt == null) R.drawable.heart_outline else R.drawable.heart,
-                    color = colorPalette.favoritesIcon,
-                    onClick = {
-                        setLikedAt(if (likedAt == null) System.currentTimeMillis() else null)
-                    },
-                    modifier = Modifier.size(24.dp)
-                )
-            }
 
-            AnimatedVisibility(
-                visible = isLandscape || !isShowingLyrics,
-                enter = fadeIn(tween(350, easing = FastOutSlowInEasing)) + expandVertically(tween(350, easing = FastOutSlowInEasing)),
-                exit = fadeOut(tween(300, easing = FastOutSlowInEasing)) + shrinkVertically(tween(300, easing = FastOutSlowInEasing))
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (PlayerPreferences.showLike) {
-                        likeButton()
-                    }
-                    Box(modifier = Modifier.weight(1f)) {
-                        SeekBar(
-                            binder = binder,
-                            position = position,
-                            media = media,
-                            alwaysShowDuration = true
-                        )
-                    }
-                    muteButton()
-                }
-            }
-        } else {
-            AnimatedVisibility(
-                visible = isLandscape || !isShowingLyrics,
-                enter = fadeIn(tween(350, easing = FastOutSlowInEasing)) + expandVertically(tween(350, easing = FastOutSlowInEasing)),
-                exit = fadeOut(tween(300, easing = FastOutSlowInEasing)) + shrinkVertically(tween(300, easing = FastOutSlowInEasing))
-            ) {
-                SeekBar(
-                    binder = binder,
-                    position = position,
-                    media = media,
-                    alwaysShowDuration = true
-                )
-            }
-            Spacer(modifier = Modifier.weight(1f))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                IconButton(
-                    icon = if (likedAt == null) R.drawable.heart_outline else R.drawable.heart,
-                    color = colorPalette.favoritesIcon,
-                    onClick = {
-                        setLikedAt(if (likedAt == null) System.currentTimeMillis() else null)
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .size(24.dp)
-                )
-
-                IconButton(
-                    icon = R.drawable.play_skip_back,
-                    color = colorPalette.text,
-                    onClick = binder.player::forceSeekToPrevious,
-                    modifier = Modifier
-                        .weight(1f)
-                        .size(24.dp)
-                )
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                val isExpressiveTheme = app.vitune.android.ui.theme.LocalIsExpressiveTheme.current
-
-                Box(
-                    modifier = Modifier
-                        .clip(playButtonRadius.roundedShape)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = ripple(bounded = true),
-                            onClick = {
+            Box(
+                modifier = Modifier
+                    .clip(playButtonRadius.roundedShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = ripple(bounded = true),
+                        onClick = {
+                            if (isGuest) {
+                                if (binder.player.volume == 0f) {
+                                    binder.player.volume = 1f
+                                    isMuted = false
+                                } else {
+                                    binder.player.volume = 0f
+                                    isMuted = true
+                                }
+                            } else {
                                 if (shouldBePlaying) binder.player.pause()
                                 else {
                                     if (binder.player.playbackState == Player.STATE_IDLE) binder.player.prepare()
                                     binder.player.play()
                                 }
                             }
-                        )
-                        .background(
-                            when {
-                                isExpressiveTheme -> colorPalette.accent
-                                isBleedMode -> colorPalette.accent
-                                else -> colorPalette.background2
-                            }
-                        )
-                        .size(64.dp)
-                ) {
+                        }
+                    )
+                    .background(
+                        when {
+                            isExpressiveTheme -> colorPalette.accent
+                            isBleedMode -> colorPalette.accent
+                            else -> colorPalette.background2
+                        }
+                    )
+                    .size(64.dp)
+            ) {
+                if (isGuest) {
+                    Image(
+                        painter = painterResource(getAppIcon(if (isMuted) R.drawable.volume_mute else R.drawable.volume_up)),
+                        contentDescription = null,
+                        colorFilter = ColorFilter.tint(centerIconColor),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(32.dp)
+                    )
+                } else {
                     AnimatedPlayPauseButton(
                         playing = shouldBePlaying,
-                        color = when {
-                            isExpressiveTheme -> colorPalette.onAccent
-                            isBleedMode -> colorPalette.onAccent
-                            else -> Color(0xff16171d)
-                        },
+                        color = centerIconColor,
                         modifier = Modifier
                             .align(Alignment.Center)
                             .size(32.dp)
                     )
                 }
+            }
 
-                Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(8.dp))
 
+            IconButton(
+                icon = R.drawable.play_skip_forward,
+                color = if (isGuest) colorPalette.textDisabled.copy(alpha = 0.38f) else colorPalette.text,
+                enabled = !isGuest,
+                onClick = { if (!isGuest) binder.player.forceSeekToNext() },
+                modifier = Modifier
+                    .weight(1f)
+                    .size(24.dp)
+            )
+
+            IconButton(
+                icon = R.drawable.infinite,
+                enabled = !isGuest && trackLoopEnabled,
+                color = if (isGuest) colorPalette.textDisabled.copy(alpha = 0.38f) else colorPalette.text,
+                onClick = { if (!isGuest) trackLoopEnabled = !trackLoopEnabled },
+                modifier = Modifier
+                    .weight(1f)
+                    .size(24.dp)
+            )
+
+            if (onToggleLyrics != null) {
                 IconButton(
-                    icon = R.drawable.play_skip_forward,
-                    color = colorPalette.text,
-                    onClick = binder.player::forceSeekToNext,
+                    icon = R.drawable.lyrics,
+                    color = if (isShowingLyrics) colorPalette.accent else colorPalette.text,
+                    onClick = onToggleLyrics,
                     modifier = Modifier
                         .weight(1f)
                         .size(24.dp)
                 )
-
-                IconButton(
-                    icon = R.drawable.infinite,
-                    enabled = trackLoopEnabled,
-                    onClick = { trackLoopEnabled = !trackLoopEnabled },
-                    modifier = Modifier
-                        .weight(1f)
-                        .size(24.dp)
-                )
-
-                if (onToggleLyrics != null) {
-                    IconButton(
-                        icon = R.drawable.lyrics,
-                        color = if (isShowingLyrics) colorPalette.accent else colorPalette.text,
-                        onClick = onToggleLyrics,
-                        modifier = Modifier
-                            .weight(1f)
-                            .size(24.dp)
-                    )
-                }
             }
         }
 
@@ -531,12 +502,30 @@ private fun ModernControls(
         )
 
         val isGuest = binder.listenTogether.isGuestPlaybackLocked
+        var isMuted by remember { mutableStateOf(binder.player.volume == 0f) }
 
-        if (isGuest) {
-            var isMuted by remember { mutableStateOf(binder.player.volume == 0f) }
-            val muteButtonContent: @Composable RowScope.() -> Unit = {
-                BigIconButton(
-                    iconId = if (isMuted) R.drawable.volume_mute else R.drawable.volume_up,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (hasTopPrev) 4.dp else 8.dp)
+        ) {
+            if (hasTopPrev) {
+                SkipButton(
+                    iconId = R.drawable.play_skip_back,
+                    enabled = !isGuest,
+                    onClick = { if (!isGuest) binder.player.forceSeekToPrevious() },
+                    modifier = Modifier
+                        .height(controlHeight)
+                        .weight(prevWeight),
+                    interactionSource = topPrevInteractionSource,
+                    scale = prevScale,
+                    shape = currentPrevRadius.roundedShape
+                )
+            }
+            if (isGuest) {
+                MuteButton(
+                    radius = currentPlayRadius,
+                    isMuted = isMuted,
                     onClick = {
                         if (binder.player.volume == 0f) {
                             binder.player.volume = 1f
@@ -546,63 +535,13 @@ private fun ModernControls(
                             isMuted = true
                         }
                     },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .height(controlHeight)
+                        .weight(playWeight),
+                    interactionSource = playInteractionSource,
+                    scale = playScale
                 )
-            }
-
-            val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-            AnimatedVisibility(
-                visible = isLandscape || !isShowingLyrics,
-                enter = fadeIn(tween(350, easing = FastOutSlowInEasing)) + expandVertically(tween(350, easing = FastOutSlowInEasing)),
-                exit = fadeOut(tween(300, easing = FastOutSlowInEasing)) + shrinkVertically(tween(300, easing = FastOutSlowInEasing))
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (PlayerPreferences.showLike) {
-                        likeButtonContent()
-                        Column(modifier = Modifier.weight(4f)) {
-                            SeekBar(
-                                binder = binder,
-                                position = position,
-                                media = media,
-                                alwaysShowDuration = true
-                            )
-                        }
-                        muteButtonContent()
-                    } else {
-                        Column(modifier = Modifier.weight(4f)) {
-                            SeekBar(
-                                binder = binder,
-                                position = position,
-                                media = media,
-                                alwaysShowDuration = true
-                            )
-                        }
-                        muteButtonContent()
-                    }
-                }
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (hasTopPrev) 4.dp else 8.dp)
-            ) {
-                if (hasTopPrev) {
-                    SkipButton(
-                        iconId = R.drawable.play_skip_back,
-                        onClick = binder.player::forceSeekToPrevious,
-                        modifier = Modifier
-                            .height(controlHeight)
-                            .weight(prevWeight),
-                        interactionSource = topPrevInteractionSource,
-                        scale = prevScale,
-                        shape = currentPrevRadius.roundedShape
-                    )
-                }
+            } else {
                 PlayButton(
                     radius = currentPlayRadius,
                     shouldBePlaying = shouldBePlaying,
@@ -612,39 +551,40 @@ private fun ModernControls(
                     interactionSource = playInteractionSource,
                     scale = playScale
                 )
-                SkipButton(
-                    iconId = R.drawable.play_skip_forward,
-                    onClick = binder.player::forceSeekToNext,
-                    modifier = Modifier
-                        .height(controlHeight)
-                        .weight(nextWeight),
-                    interactionSource = nextInteractionSource,
-                    scale = nextScale,
-                    shape = currentNextRadius.roundedShape
-                )
             }
-            val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-            AnimatedVisibility(
-                visible = isLandscape || !isShowingLyrics,
-                enter = fadeIn(tween(350, easing = FastOutSlowInEasing)) + expandVertically(tween(350, easing = FastOutSlowInEasing)),
-                exit = fadeOut(tween(300, easing = FastOutSlowInEasing)) + shrinkVertically(tween(300, easing = FastOutSlowInEasing))
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (PlayerPreferences.showLike) likeButtonContent() else previousButtonContent()
+            SkipButton(
+                iconId = R.drawable.play_skip_forward,
+                enabled = !isGuest,
+                onClick = { if (!isGuest) binder.player.forceSeekToNext() },
+                modifier = Modifier
+                    .height(controlHeight)
+                    .weight(nextWeight),
+                interactionSource = nextInteractionSource,
+                scale = nextScale,
+                shape = currentNextRadius.roundedShape
+            )
+        }
+        val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        AnimatedVisibility(
+            visible = isLandscape || !isShowingLyrics,
+            enter = fadeIn(tween(350, easing = FastOutSlowInEasing)) + expandVertically(tween(350, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(300, easing = FastOutSlowInEasing)) + shrinkVertically(tween(300, easing = FastOutSlowInEasing))
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (PlayerPreferences.showLike || isGuest) likeButtonContent() else previousButtonContent()
 
-                        Column(modifier = Modifier.weight(4f)) {
-                            SeekBar(
-                                binder = binder,
-                                position = position,
-                                media = media
-                            )
-                        }
+                    Column(modifier = Modifier.weight(4f)) {
+                        SeekBar(
+                            binder = binder,
+                            position = position,
+                            media = media
+                        )
                     }
                 }
             }
@@ -965,6 +905,9 @@ private fun ExpressiveControls(
                     seekBarContent()
                 }
 
+                val isGuest = binder.listenTogether.isGuestPlaybackLocked
+                var isMuted by remember { mutableStateOf(binder.player.volume == 0f) }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -972,7 +915,8 @@ private fun ExpressiveControls(
                 ) {
                     SkipButton(
                         iconId = R.drawable.play_skip_back,
-                        onClick = binder.player::forceSeekToPrevious,
+                        enabled = !isGuest,
+                        onClick = { if (!isGuest) binder.player.forceSeekToPrevious() },
                         modifier = Modifier
                             .height(controlHeight)
                             .weight(prevWeight),
@@ -980,18 +924,40 @@ private fun ExpressiveControls(
                         scale = prevScale,
                         shape = currentPrevRadius.roundedShape
                     )
-                    ExpressivePlayButton(
-                        radius = currentPlayRadius,
-                        shouldBePlaying = shouldBePlaying,
-                        modifier = Modifier
-                            .height(controlHeight)
-                            .weight(playWeight),
-                        interactionSource = playInteractionSource,
-                        scale = playScale
-                    )
+                    if (isGuest) {
+                        ExpressiveMuteButton(
+                            radius = currentPlayRadius,
+                            isMuted = isMuted,
+                            onClick = {
+                                if (binder.player.volume == 0f) {
+                                    binder.player.volume = 1f
+                                    isMuted = false
+                                } else {
+                                    binder.player.volume = 0f
+                                    isMuted = true
+                                }
+                            },
+                            modifier = Modifier
+                                .height(controlHeight)
+                                .weight(playWeight),
+                            interactionSource = playInteractionSource,
+                            scale = playScale
+                        )
+                    } else {
+                        ExpressivePlayButton(
+                            radius = currentPlayRadius,
+                            shouldBePlaying = shouldBePlaying,
+                            modifier = Modifier
+                                .height(controlHeight)
+                                .weight(playWeight),
+                            interactionSource = playInteractionSource,
+                            scale = playScale
+                        )
+                    }
                     SkipButton(
                         iconId = R.drawable.play_skip_forward,
-                        onClick = binder.player::forceSeekToNext,
+                        enabled = !isGuest,
+                        onClick = { if (!isGuest) binder.player.forceSeekToNext() },
                         modifier = Modifier
                             .height(controlHeight)
                             .weight(nextWeight),
@@ -1008,6 +974,52 @@ private fun ExpressiveControls(
         }
 
         Spacer(modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun ExpressiveMuteButton(
+    radius: Dp,
+    isMuted: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    scale: Float = 1f
+) {
+    val (colorPalette, typography) = LocalAppearance.current
+
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = 1f
+            }
+            .clip(radius.roundedShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(bounded = true),
+                onClick = onClick
+            )
+            .background(colorPalette.accent),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 16.dp)
+        ) {
+            Image(
+                painter = painterResource(getAppIcon(if (isMuted) R.drawable.volume_mute else R.drawable.volume_up)),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(colorPalette.onAccent),
+                modifier = Modifier.size(24.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            BasicText(
+                text = if (isMuted) "Unmute" else "Mute",
+                style = typography.m.bold.copy(color = colorPalette.onAccent)
+            )
+        }
     }
 }
 
@@ -1077,6 +1089,7 @@ private fun SkipButton(
     @DrawableRes iconId: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     scale: Float = 1f,
     shape: Shape = 32.dp.roundedShape,
@@ -1085,15 +1098,16 @@ private fun SkipButton(
     val (colorPalette) = LocalAppearance.current
     val pressed by interactionSource.collectIsPressedAsState()
     val offset by animateDpAsState(
-        targetValue = if (pressed) offsetOnPress else 0.dp,
+        targetValue = if (pressed && enabled) offsetOnPress else 0.dp,
         label = "skipOffset"
     )
 
     Box(
         modifier = modifier
             .graphicsLayer {
-                scaleX = scale
+                scaleX = if (enabled) scale else 1f
                 scaleY = 1f
+                alpha = if (enabled) 1f else 0.38f
             }
             .let {
                 if (offsetOnPress != 0.dp) {
@@ -1102,6 +1116,7 @@ private fun SkipButton(
             }
             .clip(shape)
             .clickable(
+                enabled = enabled,
                 interactionSource = interactionSource,
                 indication = ripple(bounded = true),
                 onClick = onClick
@@ -1115,6 +1130,41 @@ private fun SkipButton(
             contentDescription = null,
             modifier = Modifier.size(24.dp),
             colorFilter = ColorFilter.tint(colorPalette.text)
+        )
+    }
+}
+
+@Composable
+private fun MuteButton(
+    radius: Dp,
+    isMuted: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    scale: Float = 1f
+) {
+    val (colorPalette) = LocalAppearance.current
+
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = 1f
+            }
+            .clip(radius.roundedShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(bounded = true),
+                onClick = onClick
+            )
+            .background(colorPalette.accent),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(getAppIcon(if (isMuted) R.drawable.volume_mute else R.drawable.volume_up)),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(colorPalette.onAccent),
+            modifier = Modifier.size(32.dp)
         )
     }
 }
