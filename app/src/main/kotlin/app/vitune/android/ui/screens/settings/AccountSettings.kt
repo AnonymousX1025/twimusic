@@ -150,13 +150,17 @@ fun AccountSettings(
 
     SettingsGroup(title = stringResource(R.string.youtube_account)) {
         if (isLoggedIn) {
-            val cardShape = RoundedCornerShape(if (isExpressive) 24.dp else 12.dp)
+            val cardShape = if (isExpressive) {
+                RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
+            } else {
+                RoundedCornerShape(12.dp)
+            }
             val cardBackground = if (isExpressive) colorPalette.background1 else colorPalette.surface
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .let { if (isExpressive) it else it.padding(horizontal = 16.dp, vertical = 8.dp) }
                     .clip(cardShape)
                     .background(cardBackground)
                     .padding(16.dp)
@@ -366,7 +370,7 @@ fun AccountSettings(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .let { if (isExpressive) it else it.padding(horizontal = 16.dp, vertical = 8.dp) }
                     .clip(cardShape)
                     .background(cardBackground)
                     .padding(16.dp)
