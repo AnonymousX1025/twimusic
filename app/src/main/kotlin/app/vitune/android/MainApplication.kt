@@ -644,7 +644,7 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
                 } else {
                     object : Timber.Tree() {
                         override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
-                            if (priority >= Log.WARN) {
+                            if (priority >= Log.ERROR) {
                                 Log.println(priority, tag ?: "TwiMusic", message)
                             }
                         }

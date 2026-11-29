@@ -61,12 +61,16 @@
 -allowaccessmodification
 -mergeinterfacesaggressively
 
-# Strip debug and verbose logging from release APKs for battery and speed
+# Strip verbose, debug, info, and warn logging from release APKs (keep error/fatal only)
 -assumenosideeffects class timber.log.Timber {
     public static void v(...);
     public static void d(...);
+    public static void i(...);
+    public static void w(...);
 }
 -assumenosideeffects class android.util.Log {
     public static int v(...);
     public static int d(...);
+    public static int i(...);
+    public static int w(...);
 }
