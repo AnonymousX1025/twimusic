@@ -240,7 +240,7 @@ fun AccountSettings(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         BasicText(
-                            text = if (isSyncing) syncStatus.ifBlank { "Syncing..." } else "Sync Library with YouTube Music",
+                            text = if (isSyncing) syncStatus.ifBlank { "Syncing..." } else "Sync Library",
                             style = typography.xs.semiBold.color(colorPalette.onAccent),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -309,7 +309,7 @@ fun AccountSettings(
                     }
                 } else {
                     SecondaryTextButton(
-                        text = if (isSyncing) syncStatus.ifBlank { "Syncing..." } else "Sync Library with YouTube Music",
+                        text = if (isSyncing) syncStatus.ifBlank { "Syncing..." } else "Sync Library",
                         enabled = !isSyncing,
                         onClick = { coroutineScope.launch { YouTubeSync.syncAll(context) } },
                         alternative = true,
