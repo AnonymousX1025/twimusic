@@ -554,6 +554,9 @@ fun QuickPicks(
                                     (layoutSize * quickPicksLazyGridItemWidthFactor / 2f - itemSize / 2f)
                                 }
                             )
+                            val sectionSongs = remember(section.items) {
+                                section.items.filterIsInstance<DynamicHomeItem.Song>().distinctBy { it.key }
+                            }
 
                             LazyHorizontalGrid(
                                 state = songGridState,
@@ -610,9 +613,6 @@ fun QuickPicks(
                                     }
                                 }
 
-                                val sectionSongs = remember(section.items) {
-                                    section.items.filterIsInstance<DynamicHomeItem.Song>().distinctBy { it.key }
-                                }
                                 items(
                                     items = sectionSongs,
                                     key = { "${section.id}_${it.key}" }
