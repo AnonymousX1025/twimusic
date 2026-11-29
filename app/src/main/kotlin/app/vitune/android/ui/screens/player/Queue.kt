@@ -248,31 +248,50 @@ fun Queue(
         state = layoutState,
         modifier = modifier.fillMaxSize(),
         collapsedContent = { innerModifier ->
-            Row(
+            Box(
                 modifier = Modifier
                     .clip(effectiveShape)
                     .then(collapsedBarBackground)
                     .fillMaxSize()
                     .then(innerModifier)
-                    .padding(horizontalBottomPaddingValues),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly
+                    .padding(horizontalBottomPaddingValues)
             ) {
-                if (customActionsContent != null) {
-                    customActionsContent()
-                } else {
-                    beforeContent()
-
-                    IconButton(
-                        icon = R.drawable.playlist,
-                        color = colorPalette.text,
-                        onClick = { layoutState.expandSoft() },
+                if (PlayerPreferences.showQueueSwipeIndicator) {
+                    val handleColor = if (isTranslucentBar) {
+                        Color.White.copy(alpha = 0.45f)
+                    } else {
+                        colorPalette.textDisabled.copy(alpha = 0.45f)
+                    }
+                    Box(
                         modifier = Modifier
-                            .padding(vertical = 8.dp)
-                            .size(20.dp)
+                            .padding(top = 5.dp)
+                            .align(Alignment.TopCenter)
+                            .size(width = 32.dp, height = 3.5.dp)
+                            .background(handleColor, CircleShape)
                     )
+                }
 
-                    afterContent()
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    if (customActionsContent != null) {
+                        customActionsContent()
+                    } else {
+                        beforeContent()
+
+                        IconButton(
+                            icon = R.drawable.playlist,
+                            color = colorPalette.text,
+                            onClick = { layoutState.expandSoft() },
+                            modifier = Modifier
+                                .padding(vertical = 8.dp)
+                                .size(20.dp)
+                        )
+
+                        afterContent()
+                    }
                 }
             }
         }

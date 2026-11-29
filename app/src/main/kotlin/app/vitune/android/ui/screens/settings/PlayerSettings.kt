@@ -132,6 +132,13 @@ fun PlayerSettings() = with(PlayerPreferences) {
                 onCheckedChange = { coverMorphTransitions = it }
             )
 
+            SwitchSettingsEntry(
+                title = "Queue swipe-up indicator",
+                text = "Show a drag handle on the player bottom bar to indicate swiping up for the queue",
+                isChecked = showQueueSwipeIndicator,
+                onCheckedChange = { showQueueSwipeIndicator = it }
+            )
+
         }
 
         SettingsGroup(title = stringResource(R.string.player_bottom_bar_buttons)) {

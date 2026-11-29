@@ -86,6 +86,7 @@ object PlayerPreferences : GlobalPreferencesHolder() {
     var hideStatusBarOnCanvas by boolean(false)
     var showStatusBarGradient by boolean(true)
     var coverMorphTransitions by boolean(true)
+    var showQueueSwipeIndicator by boolean(false)
 
     /** Comma-separated list of active bottom-bar button keys (enum names). */
     const val DEFAULT_PLAYER_BOTTOM_BAR_ACTIONS = "Lyrics,Repeat,Queue,MoreOptions"
