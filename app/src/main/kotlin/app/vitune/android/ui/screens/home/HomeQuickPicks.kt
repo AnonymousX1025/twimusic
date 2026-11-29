@@ -88,6 +88,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
 
 sealed class DynamicHomeItem {
@@ -420,12 +421,39 @@ fun QuickPicks(
             )
         }
 
-        // Logged in: YouTube builds the home page (Quick picks included) from the history the player
-        // reports, so use it as is.
+        // Logged in: merge YouTube home shelves (e.g. "Because you listened to ...") below
+        // Quick picks / Related albums / Similar artists / Recommended playlists so they are not removed.
         if (AccountPreferences.isLoggedIn) {
             val homeSections = fetchYouTubeMusicHomeSections()
             if (!homeSections.isNullOrEmpty()) {
-                dynamicSectionsResult = Result.success(homeSections)
+                val baseSections = dynamicSectionsResult?.getOrNull().orEmpty().ifEmpty {
+                    val topSeed = withContext(Dispatchers.IO) {
+                        Database.trending().firstOrNull()?.firstOrNull()
+                            ?: Database.events().firstOrNull()?.firstOrNull()?.song
+                    }
+                    trending = topSeed
+                    val related = withContext(Dispatchers.IO) {
+                        runCatching {
+                            Innertube.relatedPage(
+                                body = NextBody(videoId = topSeed?.id ?: "J7p4bzqLvCw")
+                            )?.getOrNull()
+                        }.getOrNull()
+                    }
+                    if (related != null) {
+                        relatedPageToSections(
+                            related = related,
+                            quickPicksTitle = quickPicksTitle,
+                            relatedAlbumsTitle = relatedAlbumsTitle,
+                            similarArtistsTitle = similarArtistsTitle,
+                            recommendedPlaylistsTitle = recommendedPlaylistsTitle
+                        )
+                    } else emptyList()
+                }
+                val hasQuickPicks = baseSections.any { it.id == "related_songs" }
+                val extraSections = if (hasQuickPicks) {
+                    homeSections.filterNot { it.title.equals(quickPicksTitle, ignoreCase = true) }
+                } else homeSections
+                dynamicSectionsResult = Result.success((baseSections + extraSections).distinctBy { it.id })
                 return@LaunchedEffect
             }
         }
