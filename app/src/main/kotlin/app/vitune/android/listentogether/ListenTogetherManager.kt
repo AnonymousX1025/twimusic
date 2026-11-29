@@ -307,12 +307,19 @@ class ListenTogetherManager(
         if (!enabled) scope.launch { leaveRoomAndWait() }
     }
 
+    fun isValidUsername(value: String): Boolean {
+        val trimmed = value.trim()
+        return trimmed.isNotBlank() &&
+            !trimmed.equals("Android", ignoreCase = true) &&
+            !trimmed.equals("Android user", ignoreCase = true)
+    }
+
     fun setUsername(value: String) {
         ListenTogetherPreferences.username = value.trim()
     }
 
     fun createRoom(): Boolean {
-        if (!canStartRoomRequest() || username.isBlank()) return false
+        if (!canStartRoomRequest() || !isValidUsername(username)) return false
         pendingAction = PendingAction.Create
         awaitingRoomResponse = false
         requestedRoomCode = null
@@ -322,7 +329,7 @@ class ListenTogetherManager(
 
     fun joinRoom(roomCode: String): Boolean {
         val code = sanitizeRoomCode(roomCode)
-        if (!canStartRoomRequest() || username.isBlank() || code.isBlank()) return false
+        if (!canStartRoomRequest() || !isValidUsername(username) || code.isBlank()) return false
         pendingAction = PendingAction.Join(code)
         awaitingRoomResponse = false
         requestedRoomCode = code

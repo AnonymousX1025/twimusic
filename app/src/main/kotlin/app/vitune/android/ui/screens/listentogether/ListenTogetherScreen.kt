@@ -224,7 +224,7 @@ fun ListenTogetherScreen(
                 ListenTogetherPreferences.username = trimmed
                 manager.setUsername(trimmed)
             },
-            isTextInputValid = { it.isNotBlank() }
+            isTextInputValid = { manager.isValidUsername(it) }
         )
     }
 
@@ -330,7 +330,18 @@ fun ListenTogetherScreen(
                     pendingRequest = pendingRequest,
                     connectionState = connection,
                     onEditUsername = { editingUsername = true },
-                    onCreateRoom = { manager.createRoom() },
+                    onCreateRoom = {
+                        if (!manager.isValidUsername(ListenTogetherPreferences.username)) {
+                            Toast.makeText(
+                                context,
+                                "Please change your username from \"Android\" before hosting",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            editingUsername = true
+                        } else {
+                            manager.createRoom()
+                        }
+                    },
                     onNavigateToSettings = { showingSettings = true },
                     colorPalette = colorPalette,
                     typography = typography
@@ -347,7 +358,14 @@ fun ListenTogetherScreen(
                     connectionState = connection,
                     onEditUsername = { editingUsername = true },
                     onJoinRoom = {
-                        if (roomCodeInput.length == ROOM_CODE_LENGTH) {
+                        if (!manager.isValidUsername(ListenTogetherPreferences.username)) {
+                            Toast.makeText(
+                                context,
+                                "Please change your username from \"Android\" before joining",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            editingUsername = true
+                        } else if (roomCodeInput.length == ROOM_CODE_LENGTH) {
                             manager.joinRoom(roomCodeInput)
                         }
                     },
@@ -449,6 +467,11 @@ private fun UserProfileCard(
                 )
             }
 
+            val hasCustomUsername = username.trim().let {
+                it.isNotBlank() &&
+                    !it.equals("Android", ignoreCase = true) &&
+                    !it.equals("Android user", ignoreCase = true)
+            }
             Column(modifier = Modifier.weight(1f)) {
                 BasicText(
                     text = username.ifBlank { "Android user" },
@@ -456,8 +479,10 @@ private fun UserProfileCard(
                     maxLines = 1
                 )
                 BasicText(
-                    text = stringResource(R.string.username),
-                    style = typography.xs.secondary
+                    text = if (hasCustomUsername) stringResource(R.string.username)
+                    else "Change from \"Android\" to host or join",
+                    style = if (hasCustomUsername) typography.xs.secondary
+                    else typography.xxs.semiBold.copy(color = colorPalette.red)
                 )
             }
 
@@ -907,15 +932,19 @@ private fun RoomActiveContent(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     onClick = { manager.approveJoin(req.userId) },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colorPalette.accent,
+                                        contentColor = colorPalette.onAccent
+                                    ),
                                     shape = RoundedCornerShape(12.dp)
                                 ) {
-                                    BasicText("Approve", style = typography.xxs.semiBold)
+                                    BasicText("Approve", style = typography.xxs.semiBold.copy(color = colorPalette.onAccent))
                                 }
                                 OutlinedButton(
                                     onClick = { manager.rejectJoin(req.userId) },
                                     shape = RoundedCornerShape(12.dp)
                                 ) {
-                                    BasicText(stringResource(R.string.lt_reject), style = typography.xxs.semiBold)
+                                    BasicText(stringResource(R.string.lt_reject), style = typography.xxs.semiBold.copy(color = colorPalette.text))
                                 }
                             }
                         }
@@ -959,9 +988,13 @@ private fun RoomActiveContent(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     onClick = { manager.approveSuggestion(sug.id) },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colorPalette.accent,
+                                        contentColor = colorPalette.onAccent
+                                    ),
                                     shape = RoundedCornerShape(12.dp)
                                 ) {
-                                    BasicText("Approve", style = typography.xxs.semiBold)
+                                    BasicText("Approve", style = typography.xxs.semiBold.copy(color = colorPalette.onAccent))
                                 }
                                 OutlinedButton(
                                     onClick = { manager.rejectSuggestion(sug.id) },
