@@ -85,7 +85,10 @@ import app.vitune.providers.innertube.models.bodies.NextBody
 import app.vitune.providers.innertube.requests.relatedPage
 import com.metrolist.innertube.YouTube
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
 
 sealed class DynamicHomeItem {
@@ -162,11 +165,116 @@ private fun relatedPageToSections(
     return list
 }
 
-private suspend fun fetchYouTubeMusicHomeSections(): List<DynamicHomeSection>? = withContext(Dispatchers.IO) {
+/**
+ * Metrolist-style personalised home for a logged-out user: Quick picks merge the related songs of
+ * the user's top / latest songs, and each seed adds a "because you listened to" shelf.
+ */
+private suspend fun buildPersonalisedSections(
+    seeds: List<Song>,
+    quickPicksTitle: String,
+    relatedAlbumsTitle: String,
+    similarArtistsTitle: String,
+    recommendedPlaylistsTitle: String
+): List<DynamicHomeSection>? = withContext(Dispatchers.IO) {
+    val ids = seeds.map { it.id }.ifEmpty { listOf("J7p4bzqLvCw") }
+    val pages = kotlinx.coroutines.coroutineScope {
+        ids.map { id ->
+            async {
+                runCatching { Innertube.relatedPage(body = NextBody(videoId = id))?.getOrNull() }
+                    .onFailure { android.util.Log.w("HomeQuickPicks", "related($id) failed", it) }
+                    .getOrNull()
+            }
+        }.awaitAll()
+    }
+    if (pages.all { it == null }) return@withContext null
+
+    val result = mutableListOf<DynamicHomeSection>()
+
+    // Quick picks: interleave the seeds' related songs so every seed is represented.
+    val songLists = pages.map { it?.songs.orEmpty() }
+    val merged = LinkedHashMap<String, Innertube.SongItem>()
+    val longest = songLists.maxOfOrNull { it.size } ?: 0
+    for (i in 0 until longest) {
+        for (list in songLists) list.getOrNull(i)?.let { merged.putIfAbsent(it.key, it) }
+    }
+    if (merged.isNotEmpty()) {
+        result += DynamicHomeSection(
+            id = "related_songs",
+            title = quickPicksTitle,
+            items = merged.values.take(24).map { DynamicHomeItem.Song(it) }
+        )
+    }
+
+    // Build the usual albums / artists / playlists shelves from the seeds (preferring the top seed,
+    // falling back to other seeds so they are never dropped if the top seed omits them).
+    val combinedRelated = Innertube.RelatedPage(
+        songs = null,
+        albums = pages.flatMap { it?.albums.orEmpty() }.distinctBy { it.key }.take(12).ifEmpty { null },
+        artists = pages.flatMap { it?.artists.orEmpty() }.distinctBy { it.key }.take(12).ifEmpty { null },
+        playlists = pages.flatMap { it?.playlists.orEmpty() }.distinctBy { it.key }.take(12).ifEmpty { null }
+    )
+    result += relatedPageToSections(
+        related = combinedRelated,
+        quickPicksTitle = quickPicksTitle,
+        relatedAlbumsTitle = relatedAlbumsTitle,
+        similarArtistsTitle = similarArtistsTitle,
+        recommendedPlaylistsTitle = recommendedPlaylistsTitle
+    )
+    // ... and the other seeds each add one "because you listened to" shelf.
+    seeds.drop(1).forEachIndexed { index, seed ->
+        val page = pages.getOrNull(index + 1) ?: return@forEachIndexed
+        val items = buildList {
+            page.playlists.orEmpty().take(8).forEach { add(DynamicHomeItem.Playlist(it)) }
+            page.albums.orEmpty().take(8).forEach { add(DynamicHomeItem.Album(it)) }
+            page.artists.orEmpty().take(8).forEach { add(DynamicHomeItem.Artist(it)) }
+        }
+        if (items.isNotEmpty()) {
+            result += DynamicHomeSection(
+                id = "because_${seed.id}",
+                title = seed.title,
+                label = "Because you listened to",
+                items = items
+            )
+        }
+    }
+    result
+}
+
+private suspend fun fetchYouTubeMusicHomeSections(): List<DynamicHomeSection>? {
+    repeat(3) { attempt ->
+        val sections = fetchYouTubeMusicHomeSectionsOnce()
+        if (!sections.isNullOrEmpty()) return sections
+        android.util.Log.w("HomeQuickPicks", "YT home attempt ${attempt + 1} returned no sections")
+        kotlinx.coroutines.delay(800L * (attempt + 1))
+    }
+    return null
+}
+
+private suspend fun fetchYouTubeMusicHomeSectionsOnce(): List<DynamicHomeSection>? = withContext(Dispatchers.IO) {
     runCatching {
-        YouTubeSync.ensureAuth()
-        val homeResult = YouTube.home().getOrNull() ?: return@runCatching null
-        if (homeResult.sections.isEmpty()) return@runCatching null
+        runCatching { YouTubeSync.ensureAuth() }
+            .onFailure { android.util.Log.w("HomeQuickPicks", "ensureAuth failed", it) }
+        val first = YouTube.home().onFailure {
+            android.util.Log.w("HomeQuickPicks", "YouTube.home() failed", it)
+        }.getOrNull() ?: return@runCatching null
+        if (first.sections.isEmpty()) {
+            android.util.Log.w("HomeQuickPicks", "YouTube.home() returned 0 sections")
+            return@runCatching null
+        }
+        // The first page of the YT Music home usually holds just "Quick picks"; the playlists and
+        // the rest of the shelves arrive through continuations, so follow a few of them.
+        val allSections = first.sections.toMutableList()
+        var next = first.continuation
+        var pages = 0
+        while (next != null && pages < 5 && allSections.size < 14) {
+            val page = YouTube.home(continuation = next).onFailure {
+                android.util.Log.w("HomeQuickPicks", "home continuation failed", it)
+            }.getOrNull() ?: break
+            allSections += page.sections
+            next = page.continuation
+            pages++
+        }
+        val homeResult = first.copy(sections = allSections)
 
         homeResult.sections.mapIndexedNotNull { index, sec ->
             val items = sec.items.mapNotNull { ytItem ->
@@ -250,7 +358,7 @@ private suspend fun fetchYouTubeMusicHomeSections(): List<DynamicHomeSection>? =
                 items = items
             )
         }
-    }.getOrNull()
+    }.onFailure { android.util.Log.w("HomeQuickPicks", "home mapping failed", it) }.getOrNull()
 }
 
 @Route
@@ -318,49 +426,86 @@ fun QuickPicks(
             )
         }
 
+        // Logged in: merge YouTube home shelves (e.g. "Because you listened to ...") below
+        // Quick picks / Related albums / Similar artists / Recommended playlists so they are not removed.
         if (AccountPreferences.isLoggedIn) {
-            val sections = fetchYouTubeMusicHomeSections()
-            if (!sections.isNullOrEmpty()) {
-                dynamicSectionsResult = Result.success(sections)
+            val homeSections = fetchYouTubeMusicHomeSections()
+            if (!homeSections.isNullOrEmpty()) {
+                val existing = dynamicSectionsResult?.getOrNull().orEmpty()
+                val hasRelatedShelves = existing.any { it.id == "related_albums" } &&
+                    existing.any { it.id == "related_artists" }
+                val baseSections = if (hasRelatedShelves) {
+                    existing
+                } else {
+                    val topSeed = withContext(Dispatchers.IO) {
+                        Database.trending().firstOrNull()?.firstOrNull()
+                            ?: Database.events().firstOrNull()?.firstOrNull()?.song
+                    }
+                    trending = topSeed
+                    val related = withContext(Dispatchers.IO) {
+                        runCatching {
+                            Innertube.relatedPage(
+                                body = NextBody(videoId = topSeed?.id ?: "J7p4bzqLvCw")
+                            )?.getOrNull()
+                        }.getOrNull()
+                    }
+                    val fetchedBase = if (related != null) {
+                        relatedPageToSections(
+                            related = related,
+                            quickPicksTitle = quickPicksTitle,
+                            relatedAlbumsTitle = relatedAlbumsTitle,
+                            similarArtistsTitle = similarArtistsTitle,
+                            recommendedPlaylistsTitle = recommendedPlaylistsTitle
+                        )
+                    } else emptyList()
+                    (existing + fetchedBase).distinctBy { it.id }
+                }
+                val baseTitles = baseSections.map { it.title.lowercase() }.toSet()
+                val extraSections = homeSections.filterNot { it.title.lowercase() in baseTitles }
+                dynamicSectionsResult = Result.success((baseSections + extraSections).distinctBy { it.id })
                 return@LaunchedEffect
             }
         }
 
-        suspend fun handleSong(song: Song?) {
-            if (dynamicSectionsResult == null || trending?.id != song?.id) {
-                val sections = withContext(Dispatchers.IO) {
-                    val res = Innertube.relatedPage(
-                        body = NextBody(videoId = (song?.id ?: "J7p4bzqLvCw"))
-                    )
-                    res?.map { related ->
-                        related?.let {
-                            relatedPageToSections(
-                                related = it,
-                                quickPicksTitle = quickPicksTitle,
-                                relatedAlbumsTitle = relatedAlbumsTitle,
-                                similarArtistsTitle = similarArtistsTitle,
-                                recommendedPlaylistsTitle = recommendedPlaylistsTitle
-                            )
-                        }
-                    }
+        // Logged out (or the home request failed): build the page from what the user actually
+        // listens to - Quick picks are the related songs of their top / latest songs, and the
+        // shelves below are "because you listened to ..." rows. The anonymous YT home is just
+        // generic regional charts, so it is not used.
+        val seedsFlow = kotlinx.coroutines.flow.combine(
+            Database.trending(),
+            Database.events()
+        ) { top, events ->
+            val recent = events.mapNotNull { it.song }.distinctBy { it.id }.take(3)
+            val ordered =
+                if (DataPreferences.quickPicksSource == DataPreferences.QuickPicksSource.Trending) top + recent
+                else recent + top
+            ordered.distinctBy { it.id }.take(3)
+        }.distinctUntilChanged { old, new -> old.map { it.id } == new.map { it.id } }
+
+        seedsFlow.collect { seeds ->
+            val sections = buildPersonalisedSections(
+                seeds = seeds,
+                quickPicksTitle = quickPicksTitle,
+                relatedAlbumsTitle = relatedAlbumsTitle,
+                similarArtistsTitle = similarArtistsTitle,
+                recommendedPlaylistsTitle = recommendedPlaylistsTitle
+            )
+            if (!sections.isNullOrEmpty()) {
+                val previous = dynamicSectionsResult?.getOrNull().orEmpty()
+                val sectionIds = sections.map { it.id }.toSet()
+                val preservedRelated = previous.filter {
+                    it.id in setOf("related_albums", "related_artists", "related_playlists") &&
+                        it.id !in sectionIds
                 }
-                dynamicSectionsResult = sections
+                val mergedSections = if (preservedRelated.isEmpty()) {
+                    sections
+                } else {
+                    val (head, tail) = sections.partition { !it.id.startsWith("because_") }
+                    head + preservedRelated + tail
+                }
+                dynamicSectionsResult = Result.success(mergedSections)
             }
-            trending = song
-        }
-
-        when (DataPreferences.quickPicksSource) {
-            DataPreferences.QuickPicksSource.Trending ->
-                Database
-                    .trending()
-                    .distinctUntilChanged()
-                    .collect { handleSong(it.firstOrNull()) }
-
-            DataPreferences.QuickPicksSource.LastInteraction ->
-                Database
-                    .events()
-                    .distinctUntilChanged()
-                    .collect { handleSong(it.firstOrNull()?.song) }
+            trending = seeds.firstOrNull()
         }
     }
 
@@ -432,6 +577,9 @@ fun QuickPicks(
                                     (layoutSize * quickPicksLazyGridItemWidthFactor / 2f - itemSize / 2f)
                                 }
                             )
+                            val sectionSongs = remember(section.items) {
+                                section.items.filterIsInstance<DynamicHomeItem.Song>().distinctBy { it.key }
+                            }
 
                             LazyHorizontalGrid(
                                 state = songGridState,
@@ -489,7 +637,7 @@ fun QuickPicks(
                                 }
 
                                 items(
-                                    items = section.items.filterIsInstance<DynamicHomeItem.Song>(),
+                                    items = sectionSongs,
                                     key = { "${section.id}_${it.key}" }
                                 ) { item ->
                                     val song = item.song
@@ -525,9 +673,12 @@ fun QuickPicks(
                                 }
                             }
                         } else {
+                            val distinctItems = remember(section.items) {
+                                section.items.distinctBy { it.key }
+                            }
                             LazyRow(contentPadding = endPaddingValues) {
                                 items(
-                                    items = section.items,
+                                    items = distinctItems,
                                     key = { "${section.id}_${it.key}" }
                                 ) { item ->
                                     when (item) {

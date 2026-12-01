@@ -63,7 +63,7 @@ object PlayerPreferences : GlobalPreferencesHolder() {
     var lyricsShine by boolean(true)
     var lyricsFade by boolean(true)
     var lyricsGlow by boolean(true)
-    var lyricsUseAppFont by boolean(false)
+    var lyricsUseAppFont by boolean(true)
     var lyricsBouncyScroll by boolean(true)
     var lyricsShowTranslation by boolean(true)
     var hideLyricsFullscreenButton by boolean(true)
@@ -79,15 +79,17 @@ object PlayerPreferences : GlobalPreferencesHolder() {
         Wide(displayName = { stringResource(R.string.canvas_style_wide) }),
         FullscreenArtwork(displayName = { stringResource(R.string.canvas_style_fullscreen_artwork) })
     }
-    var canvasStyle by enum(CanvasStyle.Wide)
+    var canvasStyle by enum(CanvasStyle.FullscreenArtwork)
     // Wide / Bleed only: also show covers that have no canvas in the canvas style
     var canvasStyleForStaticCovers by boolean(false)
     var pauseCanvasWithSong by boolean(true)
     var hideStatusBarOnCanvas by boolean(false)
     var showStatusBarGradient by boolean(true)
+    var coverMorphTransitions by boolean(true)
+    var showQueueSwipeIndicator by boolean(true)
 
     /** Comma-separated list of active bottom-bar button keys (enum names). */
-    const val DEFAULT_PLAYER_BOTTOM_BAR_ACTIONS = "Lyrics,Repeat,Queue,MoreOptions"
+    const val DEFAULT_PLAYER_BOTTOM_BAR_ACTIONS = "Lyrics,Repeat,MoreOptions"
     var playerBottomBarActions by string(DEFAULT_PLAYER_BOTTOM_BAR_ACTIONS)
 
     enum class PlayerBottomAction(

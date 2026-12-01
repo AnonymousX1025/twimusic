@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -146,10 +147,21 @@ fun Queue(
         .asPaddingValues()
 
     // Collapsed bar background: translucent frosted when over Bleed canvas, solid otherwise.
-    val collapsedBarBackground: Modifier = if (isTranslucentBar) {
-        Modifier.background(Color.White.copy(alpha = 0.14f))
-    } else {
-        Modifier.background(colorPalette.background2)
+    // Cross-fades between the two instead of switching (read in the draw phase only).
+    val barTranslucency by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isTranslucentBar) 1f else 0f,
+        animationSpec = tween(350),
+        label = "queueBarTranslucency"
+    )
+    val solidBarColor = colorPalette.background2
+    val collapsedBarBackground: Modifier = Modifier.drawBehind {
+        drawRect(
+            androidx.compose.ui.graphics.lerp(
+                solidBarColor,
+                Color.White.copy(alpha = 0.14f),
+                barTranslucency
+            )
+        )
     }
 
     var suggestions by persist<Result<List<MediaItem>?>?>(tag = "queue/suggestions")
@@ -236,31 +248,52 @@ fun Queue(
         state = layoutState,
         modifier = modifier.fillMaxSize(),
         collapsedContent = { innerModifier ->
-            Row(
+            Box(
                 modifier = Modifier
                     .clip(effectiveShape)
                     .then(collapsedBarBackground)
                     .fillMaxSize()
                     .then(innerModifier)
-                    .padding(horizontalBottomPaddingValues),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly
+                    .padding(horizontalBottomPaddingValues)
             ) {
-                if (customActionsContent != null) {
-                    customActionsContent()
-                } else {
-                    beforeContent()
-
-                    IconButton(
-                        icon = R.drawable.playlist,
-                        color = colorPalette.text,
-                        onClick = { layoutState.expandSoft() },
+                if (PlayerPreferences.showQueueSwipeIndicator) {
+                    val handleColor = if (isTranslucentBar) {
+                        Color.White.copy(alpha = 0.4f)
+                    } else {
+                        colorPalette.textDisabled.copy(alpha = 0.4f)
+                    }
+                    Box(
                         modifier = Modifier
-                            .padding(vertical = 8.dp)
-                            .size(20.dp)
+                            .padding(top = 10.dp)
+                            .align(Alignment.TopCenter)
+                            .size(width = 36.dp, height = 4.dp)
+                            .background(handleColor, CircleShape)
                     )
+                }
 
-                    afterContent()
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .let { if (PlayerPreferences.showQueueSwipeIndicator) it.padding(top = 10.dp) else it },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    if (customActionsContent != null) {
+                        customActionsContent()
+                    } else {
+                        beforeContent()
+
+                        IconButton(
+                            icon = R.drawable.playlist,
+                            color = colorPalette.text,
+                            onClick = { layoutState.expandSoft() },
+                            modifier = Modifier
+                                .padding(vertical = 8.dp)
+                                .size(20.dp)
+                        )
+
+                        afterContent()
+                    }
                 }
             }
         }

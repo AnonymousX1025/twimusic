@@ -1,3 +1,20 @@
+/*
+ * Copyright (C) 2026 twixxty
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
 package app.vitune.android.ui.screens.player
 
 import android.graphics.Bitmap
@@ -8,6 +25,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,6 +37,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -60,6 +81,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.max
+import kotlin.math.min
 
 internal const val FULLSCREEN_TITLE_TRANSITION_OFFSET_FRACTION = 0.08f
 internal const val FULLSCREEN_MIN_FADE_SPAN_FRACTION = 0.18f
@@ -99,6 +121,14 @@ internal fun FullscreenThumbnailBackground(
     // Portrait: draw the Bleed cover art underneath while waiting for / crossfading into the canvas.
     showStaticBleed: Boolean = true,
     canvasContent: (@Composable (Modifier, ((ImageBitmap?) -> Unit)?) -> Unit)? = null,
+    // Portrait Bleed: the cover / canvas lives in a hero layer that morphs cover rect -> full bleed
+    // window -> lyrics header exactly like the Wide canvas (see PlayerHero.kt). `alpha` then only
+    // drives the blurred backdrop behind it. All lambdas are read in the draw phase only.
+    hero: CoverHeroState? = null,
+    lyricsProgress: () -> Float = { 0f },
+    heroProgress: () -> Float = { 1f },
+    // Wide overlay: first frame of the canvas; the bottom blur is built from it instead of the cover.
+    blurFrame: ImageBitmap? = null,
 ) {
     if (isLandscape) {
         LandscapeFullscreenThumbnailBackground(
@@ -115,8 +145,25 @@ internal fun FullscreenThumbnailBackground(
         return
     }
 
+    // The bottom blur is built from the FIRST frame of the canvas (kept for as long as this canvas
+    // lives), so it matches the video instead of the cover art. Sampling stops once it is captured.
     var canvasFrame by remember(canvasVideoUrl, canvasContent != null) { mutableStateOf<ImageBitmap?>(null) }
     val hasClipFrame by remember(canvasVideoUrl, canvasContent != null) { derivedStateOf { canvasFrame != null } }
+    // Read the first frame straight from the file so the blur doesn't depend on the live player
+    // sample (which never arrived on some devices) and is ready as soon as the canvas is known.
+    LaunchedEffect(canvasVideoUrl) {
+        val url = canvasVideoUrl
+        if (!url.isNullOrBlank() && canvasFrame == null) {
+            val bitmap = app.vitune.android.canvas.fetchCanvasFirstFrame(url)
+            if (bitmap != null && canvasFrame == null) canvasFrame = bitmap.asImageBitmap()
+        }
+    }
+    val frameSink: ((ImageBitmap?) -> Unit)? =
+        if (canvasFrame == null) {
+            { frame: ImageBitmap? -> if (frame != null && canvasFrame == null) canvasFrame = frame }
+        } else {
+            null
+        }
     val clipBleedAlpha by animateFloatAsState(
         targetValue = if (hasClipFrame) 1f else 0f,
         animationSpec = tween(CANVAS_CROSSFADE_DURATION_MS, easing = FastOutSlowInEasing),
@@ -143,31 +190,9 @@ internal fun FullscreenThumbnailBackground(
         )
     }
 
-    BoxWithConstraints(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .clipToBounds()
-                .graphicsLayer {
-                    this.alpha = alpha()
-                    if (overlayMode) compositingStrategy = CompositingStrategy.Offscreen
-                }
-                .drawWithContent {
-                    drawContent()
-                    if (overlayMode) {
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                0.0f to Color.Transparent,
-                                0.46f to Color.Transparent,
-                                0.74f to Color.Black,
-                                1.0f to Color.Black,
-                            ),
-                            blendMode = BlendMode.DstIn,
-                        )
-                    }
-                }
-                .background(fallbackBackgroundColor),
-    ) {
+    val heroMorph = hero != null && !overlayMode
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val viewportWidthPx = with(density) { maxWidth.roundToPx().coerceAtLeast(1) }
         val viewportHeightPx = with(density) { maxHeight.roundToPx().coerceAtLeast(1) }
@@ -201,6 +226,38 @@ internal fun FullscreenThumbnailBackground(
             1f
         }
 
+        // Everything that is not the cover / canvas itself: fades with `alpha`.
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .clipToBounds()
+                    .graphicsLayer {
+                        this.alpha = alpha()
+                        if (overlayMode) {
+                            compositingStrategy = CompositingStrategy.Offscreen
+                        } else if (heroMorph) {
+                            // The backdrop is a stack of opaque layers: modulating each one avoids a
+                            // full-screen offscreen pass on every frame of the morph.
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        }
+                    }
+                    .drawWithContent {
+                        drawContent()
+                        if (overlayMode) {
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0.0f to Color.Transparent,
+                                    0.46f to Color.Transparent,
+                                    0.74f to Color.Black,
+                                    1.0f to Color.Black,
+                                ),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        }
+                    }
+                    .background(fallbackBackgroundColor),
+        ) {
         if (showStaticBleed) {
             Box(
                 Modifier
@@ -249,6 +306,24 @@ internal fun FullscreenThumbnailBackground(
             }
         }
 
+        if (overlayMode && blurFrame != null) {
+            var frameShown by remember(blurFrame) { mutableStateOf(false) }
+            LaunchedEffect(blurFrame) { frameShown = true }
+            val frameAlpha by animateFloatAsState(
+                targetValue = if (frameShown) 1f else 0f,
+                animationSpec = tween(400, easing = LinearEasing),
+                label = "wideOverlayFrameBlur",
+            )
+            Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = frameAlpha }) {
+                FullscreenMirroredBlurCanvas(
+                    artwork = blurFrame,
+                    mirrorSeamFraction = seam,
+                    mirrorFadeStart = seamFadeStart,
+                    scrimAlpha = BLURRED_ARTWORK_SCRIM_ALPHA,
+                )
+            }
+        }
+
         if (hasVideo) {
             // Keep BackgroundVideoView composed even when videoVisible == 0f so ExoPlayer prepares
             // and remains cached across lyrics toggles, fading in smoothly once the first frame arrives.
@@ -262,38 +337,162 @@ internal fun FullscreenThumbnailBackground(
                     fallbackBackground()
                 }
                 CanvasFrameBackdrop(
-                    frame = { if (supportsNativeBlur()) canvasFrame else null },
+                    frame = { canvasFrame },
                     fallback = shownBitmap,
                 )
-                if (shownBitmap != null) {
-                    FullscreenMirroredBlurCanvas(
-                        artwork = shownBitmap,
-                        mirrorSeamFraction = seam,
-                        mirrorFadeStart = seamFadeStart,
-                        scrimAlpha = BLURRED_ARTWORK_SCRIM_ALPHA,
-                    )
-                }
-                if (supportsNativeBlur()) {
-                    ClipFrameBleed(
-                        frame = { canvasFrame },
-                        alpha = { clipBleedAlpha },
-                        seam = seam,
-                        fadeStart = seamFadeStart,
-                    )
+                // Cover-based blur until the first canvas frame arrives, then it cross-fades to that.
+                Crossfade(
+                    targetState = canvasFrame,
+                    modifier = Modifier.fillMaxSize(),
+                    animationSpec = tween(400, easing = LinearEasing),
+                    label = "fullscreenBleedBlurSource",
+                ) { frame ->
+                    if (frame != null && visibleArtHeight > 0f && viewport.width > 0) {
+                        // Same progressive blur as the cover Bleed, built from the canvas' own first
+                        // frame (cropped to what the canvas shows in the top of the screen), so the
+                        // blur is a true continuation of the video instead of a blurred overlay.
+                        val art = remember(frame, viewport.width, visibleArtHeight, bleedCanvasHeightPx) {
+                            cropFrameForBleed(frame, viewport.width.toFloat(), visibleArtHeight, bleedCanvasHeightPx)
+                        }
+                        if (art != null) {
+                            FullscreenArtworkBleed(
+                                url = "canvas:$canvasVideoUrl:${viewport.width}:${visibleArtHeight.toInt()}",
+                                artwork = art,
+                                viewport = viewport,
+                            )
+                        }
+                    } else {
+                        val source = shownBitmap
+                        if (source != null) {
+                            FullscreenArtworkBleed(
+                                url = shownUri?.toString() ?: "cover",
+                                artwork = source,
+                                viewport = viewport,
+                            )
+                        }
+                    }
                 }
 
+                if (!heroMorph) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(bleedCanvasHeightDp)
+                            .align(Alignment.TopCenter)
+                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(brush = videoBottomMask, blendMode = BlendMode.DstIn)
+                            },
+                    ) {
+                        canvasContent(Modifier.fillMaxSize(), frameSink)
+                    }
+                }
+            }
+        }
+        } // backdrop
+
+        if (hero != null && heroMorph) {
+            val slotHeightPx = if (hasVideo) bleedCanvasHeightPx else visibleArtHeight
+            val slotHeightDp = with(density) { slotHeightPx.toDp() }
+            val artHeightDp = with(density) { visibleArtHeight.toDp() }
+            val headerRadiusPx = with(density) { 12.dp.toPx() }
+            // The slot never moves; only the layer inside it does, so the measured natural bounds stay
+            // stable while the morph runs.
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(slotHeightDp)
+                    .align(Alignment.TopCenter)
+                    .heroCanvasSlot(hero),
+            ) {
                 Box(
                     Modifier
-                        .fillMaxWidth()
-                        .height(bleedCanvasHeightDp)
-                        .align(Alignment.TopCenter)
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(brush = videoBottomMask, blendMode = BlendMode.DstIn)
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            hero.applyCanvasLayer(
+                                scope = this,
+                                lyricsProgress = lyricsProgress(),
+                                canvasProgress = heroProgress(),
+                                coverRadius = 0f,
+                                headerRadius = headerRadiusPx,
+                                squareFlight = true,
+                            )
                         },
                 ) {
-                    canvasContent(Modifier.fillMaxSize()) { canvasFrame = it }
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                            .drawWithContent {
+                                drawContent()
+                                // The soft bottom edge turns solid as the artwork lands in the lyrics header.
+                                val progress = lyricsProgress()
+                                drawRect(
+                                    brush = if (progress <= 0.001f) videoBottomMask else heroLandingMask(progress),
+                                    blendMode = BlendMode.DstIn,
+                                )
+                            },
+                    ) {
+                        // Static Bleed: the cover only joins in once the morph starts (at rest the
+                        // backdrop already draws it with its progressive blur).
+                        val cover = shownBitmap
+                        if (showStaticBleed && cover != null && visibleArtHeight > 0f) {
+                            val artSideDp = with(density) { max(viewport.width.toFloat(), visibleArtHeight).toDp() }
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(artHeightDp)
+                                        .wrapContentSize(Alignment.TopCenter, unbounded = true)
+                                        .graphicsLayer {
+                                            transformOrigin = TransformOrigin(0.5f, 0f)
+                                            val progress = lyricsProgress()
+                                            val k0 = 1f + (coverToCanvasScale - 1f) * videoVisible
+                                            var k = k0
+                                            var ty = 0f
+                                            val side = hero.headerSidePx()
+                                            if (side != null && progress > 0f && size.width > 0f) {
+                                                // Morph the artwork inside the flying window so that it
+                                                // lands as the exact, un-zoomed square cover of the lyrics
+                                                // header (no swap pop, no zoomed-in crop).
+                                                val eh = heroSquareEase(progress)
+                                                // Layer is the full square art (side S >= viewport width).
+                                                val slotW = viewport.width.toFloat()
+                                                val slotH = slotHeightPx
+                                                val artDisplaySide = size.width
+                                                val kFit = slotW / artDisplaySide
+                                                k = k0 + (kFit - k0) * eh
+                                                ty = eh * (slotH / 2f - artDisplaySide * k / 2f)
+                                            }
+                                            scaleX = k
+                                            scaleY = k
+                                            translationY = ty
+                                            // Opaque from the first moment of the flight when there is no
+                                            // video underneath; with a canvas the art cross-fades in over it for the
+                                            // whole flight, like the Wide layout (no switch at the end).
+                                            this.alpha =
+                                                if (hasVideo) progress.coerceIn(0f, 1f)
+                                                else (progress * 30f).coerceIn(0f, 1f)
+                                        },
+                            ) {
+                                // The whole square art (not pre-cropped to the screen width) so the
+                                // flight can shrink it to the exact header cover.
+                                Image(
+                                    bitmap = cover,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    alignment = Alignment.TopCenter,
+                                    modifier = Modifier.size(artSideDp),
+                                )
+                            }
+                        }
+                        if (hasVideo) {
+                            Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = videoVisible }) {
+                                canvasContent(Modifier.fillMaxSize(), frameSink)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -303,6 +502,7 @@ internal fun FullscreenThumbnailBackground(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .graphicsLayer { this.alpha = alpha() }
                     .background(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
@@ -319,6 +519,17 @@ internal fun FullscreenThumbnailBackground(
         }
     }
 }
+
+private fun heroLandingMask(progress: Float): Brush =
+    Brush.verticalGradient(
+        colorStops =
+            arrayOf(
+                0.0f to Color.Black,
+                0.66f to Color.Black,
+                0.84f to Color.Black.copy(alpha = 0.55f + 0.45f * progress),
+                1.0f to Color.Black.copy(alpha = progress),
+            ),
+    )
 
 @Composable
 private fun LandscapeFullscreenThumbnailBackground(
@@ -690,4 +901,34 @@ private fun ClipFrameBleed(
             scrimAlpha = BLURRED_ARTWORK_SCRIM_ALPHA,
         )
     }
+}
+
+/**
+ * Crops the canvas' first frame to the part of it that sits in the top [artHeight] pixels of the
+ * screen, given that the video is cover-filled into a [width] x [boxHeight] box.
+ */
+private fun cropFrameForBleed(
+    frame: ImageBitmap,
+    width: Float,
+    artHeight: Float,
+    boxHeight: Float,
+): ImageBitmap? {
+    val fw = frame.width.toFloat()
+    val fh = frame.height.toFloat()
+    if (fw < 2f || fh < 2f || width <= 0f || artHeight <= 0f || boxHeight <= 0f) return null
+    val scale = max(width / fw, boxHeight / fh)
+    val cropW = (width / scale).coerceIn(2f, fw)
+    val x0 = ((fw - cropW) / 2f).coerceAtLeast(0f)
+    val y0 = ((fh - boxHeight / scale) / 2f).coerceAtLeast(0f)
+    val cropH = (artHeight / scale).coerceIn(2f, fh - y0)
+    return runCatching {
+        android.graphics.Bitmap
+            .createBitmap(
+                frame.asAndroidBitmap(),
+                x0.toInt(),
+                y0.toInt(),
+                cropW.toInt().coerceAtLeast(2).coerceAtMost(frame.width - x0.toInt()),
+                cropH.toInt().coerceAtLeast(2).coerceAtMost(frame.height - y0.toInt()),
+            ).asImageBitmap()
+    }.getOrNull()
 }

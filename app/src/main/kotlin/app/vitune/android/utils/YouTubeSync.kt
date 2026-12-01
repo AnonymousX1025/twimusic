@@ -1,3 +1,20 @@
+/*
+ * Copyright (C) 2026 twixxty
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
 package app.vitune.android.utils
 
 import android.content.Context
@@ -41,7 +58,9 @@ object YouTubeSync {
     private val _syncStatus = MutableStateFlow("")
     val syncStatus: StateFlow<String> = _syncStatus.asStateFlow()
 
-    private val _lastSyncTime = MutableStateFlow<Long?>(null)
+    private val _lastSyncTime = MutableStateFlow<Long?>(
+        AccountPreferences.lastSyncTimestamp.takeIf { it > 0L }
+    )
     val lastSyncTime: StateFlow<Long?> = _lastSyncTime.asStateFlow()
 
     // Cached home feed songs (account-personalized quick picks)
@@ -115,10 +134,10 @@ object YouTubeSync {
      * Non-suspending async full sync that launches on the persistent [syncScope].
      * Survives screen dismissals and navigation transitions safely.
      */
-    fun syncAllAsync(context: Context? = null) {
+    fun syncAllAsync(context: Context? = null, showToast: Boolean = true) {
         if (!AccountPreferences.isLoggedIn) return
         syncScope.launch {
-            syncAll(context)
+            syncAll(context, showToast = showToast)
         }
     }
 
@@ -128,10 +147,10 @@ object YouTubeSync {
     fun syncPlaylistsIfNeeded(context: Context? = null) {
         if (!AccountPreferences.isLoggedIn) return
         syncScope.launch {
-            val lastSync = _lastSyncTime.value ?: 0L
+            val lastSync = _lastSyncTime.value ?: AccountPreferences.lastSyncTimestamp
             val existing = runCatching { Database.allPlaylists().first() }.getOrElse { emptyList() }
             if (existing.isEmpty() || System.currentTimeMillis() - lastSync > 15 * 60 * 1000L) {
-                syncAll(context)
+                syncAll(context, showToast = false)
             }
         }
     }
@@ -299,7 +318,10 @@ object YouTubeSync {
      * Full sync: playlists + liked songs pull from YTM account.
      * Also pushes local likes to account and pre-fetches home feed.
      */
-    suspend fun syncAll(context: Context? = null): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun syncAll(
+        context: Context? = null,
+        showToast: Boolean = true
+    ): Result<String> = withContext(Dispatchers.IO) {
         if (!AccountPreferences.isLoggedIn) {
             return@withContext Result.failure(IllegalStateException("Not logged in to YouTube Music"))
         }
@@ -317,19 +339,22 @@ object YouTubeSync {
 
             // 1. Fetch user's YouTube Music playlists (both liked and created/library playlists)
             val likedPlaylists = runCatching {
-                YouTube.library("FEmusic_liked_playlists").completed().getOrNull()?.items?.filterIsInstance<PlaylistItem>().orEmpty()
-            }.getOrElse { emptyList() }
+                YouTube.library("FEmusic_liked_playlists").completed().getOrThrow().items.filterIsInstance<PlaylistItem>()
+            }.onFailure { Timber.w(it, "Failed to fetch FEmusic_liked_playlists") }
+                .getOrElse { emptyList() }
 
             val userLibraryPlaylists = runCatching {
-                YouTube.library("FEmusic_library_playlists").completed().getOrNull()?.items?.filterIsInstance<PlaylistItem>().orEmpty()
-            }.getOrElse { emptyList() }
+                YouTube.library("FEmusic_library_playlists").completed().getOrThrow().items.filterIsInstance<PlaylistItem>()
+            }.onFailure { Timber.w(it, "Failed to fetch FEmusic_library_playlists") }
+                .getOrElse { emptyList() }
 
             val corpusPlaylists = if (likedPlaylists.isEmpty() && userLibraryPlaylists.isEmpty()) {
                 runCatching {
-                    YouTube.library("FEmusic_library_corpus_playlists").completed().getOrNull()?.items?.filterIsInstance<PlaylistItem>().orEmpty()
+                    YouTube.library("FEmusic_library_corpus_playlists").completed().getOrThrow().items.filterIsInstance<PlaylistItem>()
                 }.recoverCatching {
-                    YouTube.library("FEmusic_library_landing").completed().getOrNull()?.items?.filterIsInstance<PlaylistItem>().orEmpty()
-                }.getOrElse { emptyList() }
+                    YouTube.library("FEmusic_library_landing").completed().getOrThrow().items.filterIsInstance<PlaylistItem>()
+                }.onFailure { Timber.w(it, "Failed to fetch fallback library playlists") }
+                    .getOrElse { emptyList() }
             } else emptyList()
 
             val playlistItems = (likedPlaylists + userLibraryPlaylists + corpusPlaylists).distinctBy { it.id }
@@ -423,19 +448,25 @@ object YouTubeSync {
                 Timber.w(e, "Failed to fetch home feed")
             }
 
-            _lastSyncTime.value = System.currentTimeMillis()
+            val now = System.currentTimeMillis()
+            _lastSyncTime.value = now
+            AccountPreferences.lastSyncTimestamp = now
             val summary = "Synced $playlistCount playlists ($songCount songs)"
-            context?.let { ctx ->
-                withContext(Dispatchers.Main) {
-                    ctx.toast(summary)
+            if (showToast) {
+                context?.let { ctx ->
+                    withContext(Dispatchers.Main) {
+                        ctx.toast(summary)
+                    }
                 }
             }
             Result.success(summary)
         } catch (e: Exception) {
             Timber.e(e, "YouTube sync failed")
-            context?.let { ctx ->
-                withContext(Dispatchers.Main) {
-                    ctx.toast("YouTube sync failed: ${e.message}")
+            if (showToast) {
+                context?.let { ctx ->
+                    withContext(Dispatchers.Main) {
+                        ctx.toast("YouTube sync failed: ${e.message}")
+                    }
                 }
             }
             Result.failure(e)
@@ -447,18 +478,24 @@ object YouTubeSync {
 
     /** Schedule periodic background sync (every 6 hours) using WorkManager. */
     fun schedulePeriodicSync(context: Context) {
-        val request = PeriodicWorkRequestBuilder<YTMSyncWorker>(6, TimeUnit.HOURS)
-            .build()
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            YTMSyncWorker.WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
-            request
-        )
+        val appContext = context.applicationContext
+        syncScope.launch {
+            val request = PeriodicWorkRequestBuilder<YTMSyncWorker>(6, TimeUnit.HOURS)
+                .build()
+            WorkManager.getInstance(appContext).enqueueUniquePeriodicWork(
+                YTMSyncWorker.WORK_NAME,
+                ExistingPeriodicWorkPolicy.KEEP,
+                request
+            )
+        }
     }
 
     /** Cancel periodic background sync on logout. */
     fun cancelPeriodicSync(context: Context) {
-        WorkManager.getInstance(context).cancelUniqueWork(YTMSyncWorker.WORK_NAME)
+        val appContext = context.applicationContext
+        syncScope.launch {
+            WorkManager.getInstance(appContext).cancelUniqueWork(YTMSyncWorker.WORK_NAME)
+        }
     }
 }
 
@@ -474,7 +511,7 @@ class YTMSyncWorker(
 
     override suspend fun doWork(): Result {
         if (!AccountPreferences.isLoggedIn) return Result.success()
-        return YouTubeSync.syncAll(applicationContext)
+        return YouTubeSync.syncAll(applicationContext, showToast = false)
             .fold(
                 onSuccess = { Result.success() },
                 onFailure = { Result.retry() }

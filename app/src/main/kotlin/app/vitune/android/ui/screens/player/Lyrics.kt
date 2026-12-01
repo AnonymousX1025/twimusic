@@ -651,8 +651,12 @@ fun Lyrics(
                     }
                 }
 
+                // Counts our own animated scrolls. `isScrollInProgress` is also true for those, and
+                // treating them as the user scrolling is what un-synced the lyrics after one line.
+                val programmaticScrolls = remember { java.util.concurrent.atomic.AtomicInteger(0) }
+
                 LaunchedEffect(lazyListState.isScrollInProgress) {
-                    if (lazyListState.isScrollInProgress) {
+                    if (lazyListState.isScrollInProgress && programmaticScrolls.get() == 0) {
                         isAutoScrollEnabled = false
                         interactionNonce++
                         onSetFullscreen?.invoke(false)
@@ -681,20 +685,28 @@ fun Lyrics(
                         val itemCenter = itemInfo.offset + itemInfo.size / 2
                         val offset = itemCenter - center
                         if (kotlin.math.abs(offset) > 4) {
+                            programmaticScrolls.incrementAndGet()
                             try {
                                 lazyListState.animateScrollBy(
                                     value = offset.toFloat(),
                                     animationSpec = tween(durationMillis = duration, easing = FastOutSlowInEasing)
                                 )
-                            } catch (_: Throwable) {}
+                            } catch (_: Throwable) {
+                            } finally {
+                                programmaticScrolls.decrementAndGet()
+                            }
                         }
                     } else {
+                        programmaticScrolls.incrementAndGet()
                         try {
                             lazyListState.animateScrollToItem(
                                 index = listTargetIndex,
                                 scrollOffset = -((viewportHeight * centerFraction).toInt() - (itemHeight / 2))
                             )
-                        } catch (_: Throwable) {}
+                        } catch (_: Throwable) {
+                        } finally {
+                            programmaticScrolls.decrementAndGet()
+                        }
                     }
                 }
 
@@ -768,9 +780,11 @@ fun Lyrics(
                                             indication = ripple(bounded = false),
                                             interactionSource = remember { MutableInteractionSource() },
                                             onClick = {
-                                                binder?.player?.seekTo(entry.time)
-                                                coroutineScope.launch {
-                                                    performSmoothPageScroll(index, duration = 800)
+                                                if (binder?.listenTogether?.isGuestPlaybackLocked != true) {
+                                                    binder?.player?.seekTo(entry.time)
+                                                    coroutineScope.launch {
+                                                        performSmoothPageScroll(index, duration = 800)
+                                                    }
                                                 }
                                             }
                                         )
@@ -788,12 +802,14 @@ fun Lyrics(
 
                         // The lyric text styles derive from LocalTextStyle, i.e. the system font, unless
                         // the user asked them to follow the app font.
-                        CompositionLocalProvider(
-                            LocalTextStyle provides
-                                if (PlayerPreferences.lyricsUseAppFont)
-                                    LocalTextStyle.current.copy(fontFamily = typography.m.fontFamily)
-                                else LocalTextStyle.current
-                        ) {
+                        val baseLyricsTextStyle = LocalTextStyle.current
+                        val lyricsAppFont = PlayerPreferences.lyricsUseAppFont
+                        val lyricsFontFamily = typography.m.fontFamily
+                        val lyricsTextStyle = remember(baseLyricsTextStyle, lyricsAppFont, lyricsFontFamily) {
+                            if (lyricsAppFont) baseLyricsTextStyle.copy(fontFamily = lyricsFontFamily)
+                            else baseLyricsTextStyle
+                        }
+                        CompositionLocalProvider(LocalTextStyle provides lyricsTextStyle) {
                             KaraokeLyricsView(
                                 listState = accompanistListState,
                                 lyrics = syncedLyrics,
@@ -801,10 +817,14 @@ fun Lyrics(
                                     currentPositionMs.toInt().coerceAtLeast(0)
                                 },
                                 onLineClicked = { line ->
-                                    binder?.player?.seekTo(line.start.toLong() + (lyrics?.startTime ?: 0L))
+                                    if (binder?.listenTogether?.isGuestPlaybackLocked != true) {
+                                        binder?.player?.seekTo(line.start.toLong() + (lyrics?.startTime ?: 0L))
+                                    }
                                 },
                                 onLinePressed = { line ->
-                                    binder?.player?.seekTo(line.start.toLong() + (lyrics?.startTime ?: 0L))
+                                    if (binder?.listenTogether?.isGuestPlaybackLocked != true) {
+                                        binder?.player?.seekTo(line.start.toLong() + (lyrics?.startTime ?: 0L))
+                                    }
                                 },
                                 modifier = Modifier.fillMaxSize(),
                                 textColor = colorPalette.text,

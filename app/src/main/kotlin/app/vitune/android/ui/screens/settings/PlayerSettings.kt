@@ -125,6 +125,20 @@ fun PlayerSettings() = with(PlayerPreferences) {
                 )
             }
 
+            SwitchSettingsEntry(
+                title = "Cover morph transitions",
+                text = "Morph album artwork between player, canvas, and lyrics; turn off for simple fades on low-end devices",
+                isChecked = coverMorphTransitions,
+                onCheckedChange = { coverMorphTransitions = it }
+            )
+
+            SwitchSettingsEntry(
+                title = "Queue swipe-up indicator",
+                text = "Show a drag handle on the player bottom bar to indicate swiping up for the queue",
+                isChecked = showQueueSwipeIndicator,
+                onCheckedChange = { showQueueSwipeIndicator = it }
+            )
+
         }
 
         SettingsGroup(title = stringResource(R.string.player_bottom_bar_buttons)) {

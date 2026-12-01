@@ -622,20 +622,21 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
             defaultHandler?.uncaughtException(thread, throwable)
         }
 
-        StrictMode.setVmPolicy(
-            VmPolicy.Builder()
-                .let {
-                    if (isAtLeastAndroid12) it.detectUnsafeIntentLaunch()
-                    else it
-                }
-                .let {
-                    if (isAtLeastAndroid17) it.detectImplicitUriPermissionGrant()
-                    else it
-                }
-                .penaltyLog()
-                .penaltyDeath()
-                .build()
-        )
+        if (BuildConfig.DEBUG) {
+            StrictMode.setVmPolicy(
+                VmPolicy.Builder()
+                    .let {
+                        if (isAtLeastAndroid12) it.detectUnsafeIntentLaunch()
+                        else it
+                    }
+                    .let {
+                        if (isAtLeastAndroid17) it.detectImplicitUriPermissionGrant()
+                        else it
+                    }
+                    .penaltyLog()
+                    .build()
+            )
+        }
         if (Timber.treeCount == 0) {
             Timber.plant(
                 if (BuildConfig.DEBUG) {
@@ -643,7 +644,7 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
                 } else {
                     object : Timber.Tree() {
                         override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
-                            if (priority >= Log.WARN) {
+                            if (priority >= Log.ERROR) {
                                 Log.println(priority, tag ?: "TwiMusic", message)
                             }
                         }
@@ -708,7 +709,6 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
                 .build()
         }
         .bitmapFactoryExifOrientationStrategy(ExifOrientationStrategy.IGNORE)
-        .let { if (BuildConfig.DEBUG) it.logger(DebugLogger()) else it }
         .build()
 
     val persistMap = PersistMap()

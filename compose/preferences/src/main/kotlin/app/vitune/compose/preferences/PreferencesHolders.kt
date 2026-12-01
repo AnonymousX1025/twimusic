@@ -78,6 +78,12 @@ open class PreferencesHolder(
     name: String,
     mode: Int = Context.MODE_PRIVATE
 ) : SharedPreferences by application.getSharedPreferences(name, mode) {
+    init {
+        coroutineScope.launch {
+            runCatching { contains("__warmup__") }
+        }
+    }
+
     fun boolean(
         defaultValue: Boolean,
         name: String? = null

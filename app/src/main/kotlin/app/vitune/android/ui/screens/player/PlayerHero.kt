@@ -1,9 +1,27 @@
+/*
+ * Copyright (C) 2026 twixxty
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
 package app.vitune.android.ui.screens.player
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -53,6 +71,7 @@ private const val HandoffThreshold = 0.999f
 
 @Stable
 class CoverHeroState {
+    var morphEnabled: Boolean = true
     private var root: LayoutCoordinates? = null
     private var cover: LayoutCoordinates? = null
     private var canvas: LayoutCoordinates? = null
@@ -147,13 +166,25 @@ class CoverHeroState {
      */
     var lyricsProgress: () -> Float = { 0f }
 
+    /** Side of the (square) lyrics header cover in px, or null when there is none. */
+    fun headerSidePx(): Float? = headerRect()?.let { min(it.width, it.height) }
+
+    /**
+     * The header cover is a separately loaded image. Until it has really loaded the flying layer
+     * must stay on screen, otherwise its placeholder flashes right after the flight lands.
+     */
+    var headerExpectedUri: Any? by mutableStateOf(null)
+    var headerReadyUri: Any? by mutableStateOf(null)
+    private fun headerImageReady() = headerReadyUri == headerExpectedUri
+
     /** `true` when there is a lyrics header cover to fly to. */
     fun hasHeader() = headerRect() != null
 
     private fun hasSourceSlot() = coverRect() != null || canvasRect() != null
 
     /** Alpha of the real cover in the lyrics header: hard swap right before the flight lands. */
-    fun headerArtAlpha() = if (!hasSourceSlot() || lyricsProgress() >= HandoffThreshold) 1f else 0f
+    fun headerArtAlpha() =
+        if (!hasSourceSlot() || (lyricsProgress() >= HandoffThreshold && headerImageReady())) 1f else 0f
 
     /**
      * Alpha of a canvas video that lives *inside* the cover (square canvas). It fades to the
@@ -166,7 +197,8 @@ class CoverHeroState {
         lyrics: Float,
         canvasProgress: Float,
         coverRadius: Float,
-        headerRadius: Float
+        headerRadius: Float,
+        squareFlight: Boolean = false
     ): Frame? {
         val canvasSlot = canvasRect()
         val coverBounds = coverRect() ?: canvasSlot ?: return null
@@ -180,22 +212,31 @@ class CoverHeroState {
 
         if (headerBounds != null) {
             window = lerp(window, headerBounds, lyrics)
+            if (squareFlight) {
+                // Turn the tall bleed window into a square early, so the art never has to be
+                // zoomed/cropped to fill a portrait window while it flies.
+                val eh = heroSquareEase(lyrics)
+                val h = window.height + (window.width - window.height) * eh
+                val c = window.center
+                window = Rect(c.x - window.width / 2f, c.y - h / 2f, c.x + window.width / 2f, c.y + h / 2f)
+            }
             radius = lerp(radius, headerRadius, lyrics)
         }
 
         // How much of the window currently shows the canvas video.
         val canvasVisibility = if (morph) canvasWeight * (1f - lyrics) else canvasWeight
+        val handedOff = morph && lyrics >= HandoffThreshold && headerImageReady()
 
         return Frame(
             window = window,
             radius = radius,
             coverAlpha = when {
-                morph && lyrics >= HandoffThreshold -> 0f
+                handedOff -> 0f
                 morph -> 1f - canvasVisibility
                 else -> (1f - canvasWeight) * (1f - lyrics)
             },
             canvasAlpha = when {
-                morph -> if (canvasVisibility > 0.002f) 1f else 0f
+                morph -> if (!handedOff && (canvasVisibility > 0.002f || (canvasWeight > 0f && lyrics > 0.5f))) 1f else 0f
                 canvasWeight > 0f -> 1f - lyrics
                 else -> 0f
             },
@@ -213,6 +254,11 @@ class CoverHeroState {
         coverRadius: Float,
         headerRadius: Float
     ) {
+        if (!morphEnabled) {
+            scope.resetTransform()
+            scope.alpha = ((1f - canvasProgress) * (1f - lyricsProgress)).coerceIn(0f, 1f)
+            return
+        }
         val frame = frameOf(lyricsProgress, canvasProgress, coverRadius, headerRadius)
         if (frame == null) {
             // Not measured yet (or not a portrait layout): behave like a plain fade.
@@ -229,9 +275,15 @@ class CoverHeroState {
         lyricsProgress: Float,
         canvasProgress: Float,
         coverRadius: Float,
-        headerRadius: Float
+        headerRadius: Float,
+        squareFlight: Boolean = false
     ) {
-        val frame = frameOf(lyricsProgress, canvasProgress, coverRadius, headerRadius)
+        if (!morphEnabled) {
+            scope.resetTransform()
+            scope.alpha = if (canvasProgress > 0f) (canvasProgress * (1f - lyricsProgress)).coerceIn(0f, 1f) else 0f
+            return
+        }
+        val frame = frameOf(lyricsProgress, canvasProgress, coverRadius, headerRadius, squareFlight)
         val natural = frame?.canvas
         if (frame == null || natural == null) {
             scope.alpha = if (canvasProgress > 0f) (1f - lyricsProgress).coerceIn(0f, 1f) else 0f
@@ -239,6 +291,15 @@ class CoverHeroState {
         }
 
         scope.applyWindow(natural = natural, frame = frame, alpha = frame.canvasAlpha)
+    }
+
+    private fun GraphicsLayerScope.resetTransform() {
+        scaleX = 1f
+        scaleY = 1f
+        translationX = 0f
+        translationY = 0f
+        clip = false
+        shape = RectangleShape
     }
 
     private fun GraphicsLayerScope.applyWindow(natural: Rect, frame: Frame, alpha: Float) {
@@ -287,6 +348,12 @@ class CoverHeroState {
         val cover: Rect,
         val canvas: Rect?
     )
+}
+
+/** 0 -> 1 over the first ~40% of the lyrics flight (window becomes square / art fits). */
+fun heroSquareEase(lyrics: Float): Float {
+    val t = (lyrics / 0.4f).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
 }
 
 private data class WindowClipShape(
