@@ -60,6 +60,7 @@ import app.vitune.android.R
 import app.vitune.android.preferences.DiscordPreferences
 import app.vitune.android.preferences.ListenTogetherPreferences
 import app.vitune.android.ui.screens.listenTogetherRoute
+import app.vitune.android.ui.screens.settingsRoute
 import app.vitune.android.ui.screens.settings.SwitchSettingsEntry
 import app.vitune.android.utils.center
 import app.vitune.android.utils.color
