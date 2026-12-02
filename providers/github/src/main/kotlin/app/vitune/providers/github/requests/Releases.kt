@@ -16,3 +16,10 @@ suspend fun GitHub.releases(
         withPagination(page = page, size = pageSize)
     }.body<List<Release>>()
 }
+
+suspend fun GitHub.latestRelease(
+    owner: String,
+    repo: String
+) = runCatchingCancellable {
+    httpClient.get("repos/$owner/$repo/releases/latest").body<Release>()
+}
