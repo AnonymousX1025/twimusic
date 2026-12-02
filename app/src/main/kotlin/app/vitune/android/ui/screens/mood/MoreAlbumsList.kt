@@ -51,6 +51,8 @@ fun MoreAlbumsList(
     val endPaddingValues = windowInsets.only(WindowInsetsSides.End).asPaddingValues()
 
     var albumsPage by persist<BrowseResult>(tag = "more_albums/list")
+    var refreshNonce by remember { mutableStateOf(0) }
+    var isRefreshing by remember { mutableStateOf(false) }
     val data by remember {
         derivedStateOf {
             albumsPage
@@ -62,24 +64,39 @@ fun MoreAlbumsList(
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (albumsPage != null) return@LaunchedEffect
-
-        albumsPage = Innertube
-            .browse(BrowseBody(browseId = DEFAULT_BROWSE_ID))
-            ?.also { it.exceptionOrNull()?.printStackTrace() }
-            ?.getOrNull()
+    LaunchedEffect(refreshNonce) {
+        val forceRefresh = refreshNonce > 0
+        if (!forceRefresh && albumsPage != null) return@LaunchedEffect
+        if (forceRefresh) isRefreshing = true
+        try {
+            val fresh = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                Innertube
+                    .browse(BrowseBody(browseId = DEFAULT_BROWSE_ID))
+                    ?.also { it.exceptionOrNull()?.printStackTrace() }
+                    ?.getOrNull()
+            }
+            if (fresh != null || albumsPage == null) {
+                albumsPage = fresh
+            }
+        } finally {
+            isRefreshing = false
+        }
     }
 
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(Dimensions.thumbnails.album + Dimensions.items.horizontalPadding),
-        contentPadding = windowInsets
-            .only(WindowInsetsSides.Vertical + WindowInsetsSides.End)
-            .asPaddingValues(),
-        modifier = modifier
-            .background(colorPalette.background0)
-            .fillMaxSize()
+    app.vitune.android.ui.components.themed.PullToRefreshContainer(
+        isRefreshing = isRefreshing,
+        onRefresh = { if (!isRefreshing) refreshNonce++ },
+        modifier = modifier.fillMaxSize()
     ) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(Dimensions.thumbnails.album + Dimensions.items.horizontalPadding),
+            contentPadding = windowInsets
+                .only(WindowInsetsSides.Vertical + WindowInsetsSides.End)
+                .asPaddingValues(),
+            modifier = Modifier
+                .background(colorPalette.background0)
+                .fillMaxSize()
+        ) {
         item(
             key = "header",
             contentType = 0,
@@ -122,6 +139,7 @@ fun MoreAlbumsList(
                     AlbumItemPlaceholder(thumbnailSize = Dimensions.thumbnails.album)
                 }
             }
+        }
         }
     }
 }

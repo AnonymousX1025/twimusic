@@ -85,8 +85,11 @@ fun OnlineSearch(
     var history by persistList<SearchQuery>("search/online/history")
     var suggestionsResult by persist<Result<List<String>?>?>("search/online/suggestionsResult")
 
-    LaunchedEffect(textFieldValue.text) {
-        if (DataPreferences.pauseSearchHistory) return@LaunchedEffect
+    LaunchedEffect(textFieldValue.text, DataPreferences.incognitoMode) {
+        if (DataPreferences.pauseSearchHistory || DataPreferences.incognitoMode) {
+            history = kotlinx.collections.immutable.persistentListOf()
+            return@LaunchedEffect
+        }
 
         Database.queries("%${textFieldValue.text}%")
             .distinctUntilChanged { old, new -> old.size == new.size }

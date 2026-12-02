@@ -6,10 +6,17 @@
 package app.vitune.android.lyrics
 
 import android.text.format.DateUtils
+import app.vitune.providers.translate.Translate
+import app.vitune.providers.translate.models.Language
+import app.vitune.providers.translate.requests.translate
 import com.atilika.kuromoji.ipadic.Tokenizer
 import com.github.promeg.pinyinhelper.Pinyin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
 import java.util.Locale
 
 val LINE_REGEX = "((\\[\\d\\d:\\d\\d\\.\\d{2,3}\\] ?)+)(.*)".toRegex()
@@ -29,18 +36,53 @@ private val PAXSENIX_BG_LINE_REGEX = "^\\[bg:\\s*(.*)\\]$".toRegex()
 private val AGENT_REGEX = "\\{agent:([^}]+)\\}".toRegex()
 private val BACKGROUND_REGEX = "^\\{bg\\}".toRegex()
 private val TRANSLATION_REGEX = "\\{tr:([^}]+)\\}".toRegex()
+private val ROMAN_REGEX = "\\{roman:([^}]+)\\}".toRegex()
+private val METADATA_PROVIDER_REGEX = "^\\[x-provider:([^\\]]+)\\]$".toRegex(RegexOption.MULTILINE)
+private val METADATA_WRITERS_REGEX = "^\\[x-writers:([^\\]]+)\\]$".toRegex(RegexOption.MULTILINE)
+private val INLINE_META_LINE_REGEX = "^\\[(?:x-provider|x-writers):[^\\]]*\\]$".toRegex()
+
+data class LyricsCredits(
+    val provider: String? = null,
+    val writers: String? = null,
+)
 
 @Suppress("RegExpRedundantEscape")
 object LyricsUtils {
+    private val ROMANIZATION_LANGUAGES = listOf(
+        "Japanese", "Korean", "Chinese", "Hindi",
+        "Russian", "Ukrainian", "Serbian", "Bulgarian",
+        "Belarusian", "Kyrgyz", "Macedonian"
+    )
+    private val PUNJABI_REGEX = Regex("[\\u0A00-\\u0A7F]")
+
     fun cleanTitleForSearch(title: String): String {
         return title.replace(Regex("\\s*[(\\[].*?[)\\]]"), "").trim()
     }
 
+    fun extractMetadata(lyrics: String): LyricsCredits {
+        val provider = METADATA_PROVIDER_REGEX.find(lyrics)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+        val writers = METADATA_WRITERS_REGEX.find(lyrics)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+        return LyricsCredits(provider = provider, writers = writers)
+    }
+
+    fun stripMetadataTags(lyrics: String): String =
+        lyrics.lines()
+            .filterNot { INLINE_META_LINE_REGEX.matches(it.trim()) }
+            .joinToString("\n")
+            .replace(ROMAN_REGEX, "")
+            .replace(TRANSLATION_REGEX, "")
+            .replace(AGENT_REGEX, "")
+            .replace("\\{bg\\}".toRegex(), "")
+            .trim()
+
     fun filterLyricsCreditLines(lyrics: String): String {
         return lyrics.lines().filter { line ->
+            val trimmed = line.trim()
+            if (INLINE_META_LINE_REGEX.matches(trimmed)) return@filter true
+
             // Strip leading bracketed/braced content, version tags, and timestamps
             // Handles [00:00.00], {agent:v1}, {bg}, [bg: ...], v1: etc.
-            var textContent = line.trim()
+            var textContent = trimmed
             
             // Repeatedly strip prefixes while they match common patterns
             var stripping = true
@@ -50,6 +92,7 @@ object LyricsUtils {
                     .replaceFirst(Regex("^\\[\\d\\d:\\d\\d\\.\\d{2,3}\\]"), "")
                     .replaceFirst(Regex("^\\{agent:[^}]+\\}"), "")
                     .replaceFirst(Regex("^\\{bg\\}"), "")
+                    .replaceFirst(Regex("^\\{roman:[^}]+\\}"), "")
                     .replaceFirst(Regex("^\\{tr:[^}]+\\}"), "")
                     .replaceFirst(Regex("^\\[bg:.*\\]"), "")
                     .replaceFirst(Regex("^v\\d+:"), "")
@@ -443,10 +486,12 @@ object LyricsUtils {
         val decodedLyrics = decodeHtmlEntities(unescapedLyrics)
 
         val lines = decodedLyrics.lines()
-            .filter { 
-                it.isNotBlank() || it.trim().startsWith("[") || it.trim().startsWith("<")
+            .filter {
+                val trimmed = it.trim()
+                !INLINE_META_LINE_REGEX.matches(trimmed) &&
+                    !trimmed.startsWith("[offset:") &&
+                    (it.isNotBlank() || trimmed.startsWith("[") || trimmed.startsWith("<"))
             }
-            .filter { !it.trim().startsWith("[offset:") }
 
         // Check if this is rich sync format (contains <MM:SS.mm> patterns)
         val isRichSync = lines.any { line ->
@@ -551,6 +596,13 @@ object LyricsUtils {
                     content = content.replaceFirst(BACKGROUND_REGEX, "")
                 }
 
+                // Parse romanization marker {roman:...}
+                val romanMatch = ROMAN_REGEX.find(content)
+                val romanization = romanMatch?.groupValues?.get(1)?.trim()
+                if (romanMatch != null) {
+                    content = content.replaceFirst(ROMAN_REGEX, "")
+                }
+
                 // Parse translation marker {tr:...}
                 val trMatch = TRANSLATION_REGEX.find(content)
                 val translation = trMatch?.groupValues?.get(1)?.trim()
@@ -580,6 +632,9 @@ object LyricsUtils {
                     agent = if (isBackground) lastNonBgAgent ?: "bg" else agent,
                     isBackground = isBackground
                 )
+                if (!romanization.isNullOrBlank()) {
+                    entry.romanizedTextFlow.value = romanization
+                }
                 if (!translation.isNullOrBlank()) {
                     entry.translatedTextFlow.value = translation
                 }
@@ -753,6 +808,7 @@ object LyricsUtils {
                     if (wordTimestamps != null) {
                         result.addAll(entries.map { entry ->
                             val e = LyricsEntry(entry.time, entry.text, wordTimestamps, agent = entry.agent, isBackground = entry.isBackground)
+                            e.romanizedTextFlow.value = entry.romanizedTextFlow.value
                             e.translatedTextFlow.value = entry.translatedTextFlow.value
                             e
                         })
@@ -767,7 +823,17 @@ object LyricsUtils {
         val merged = mutableListOf<LyricsEntry>()
         for (entry in sorted) {
             val prev = merged.lastOrNull()
-            if (prev != null && kotlin.math.abs(prev.time - entry.time) < 100 && prev.translatedTextFlow.value == null && entry.words.isNullOrEmpty() && prev.text != entry.text) {
+            if (
+                prev != null &&
+                !prev.isBackground &&
+                !entry.isBackground &&
+                prev.agent == null &&
+                entry.agent == null &&
+                kotlin.math.abs(prev.time - entry.time) < 100 &&
+                prev.translatedTextFlow.value == null &&
+                entry.words.isNullOrEmpty() &&
+                prev.text != entry.text
+            ) {
                 prev.translatedTextFlow.value = entry.text
             } else {
                 merged.add(entry)
@@ -818,6 +884,13 @@ object LyricsUtils {
             text = text.replaceFirst(BACKGROUND_REGEX, "")
         }
 
+        // Parse romanization marker {roman:...}
+        val romanMatch = ROMAN_REGEX.find(text)
+        val romanization = romanMatch?.groupValues?.get(1)?.trim()
+        if (romanMatch != null) {
+            text = text.replaceFirst(ROMAN_REGEX, "")
+        }
+
         // Parse translation marker {tr:...}
         val trMatch = TRANSLATION_REGEX.find(text)
         val translation = trMatch?.groupValues?.get(1)?.trim()
@@ -836,6 +909,9 @@ object LyricsUtils {
                 }
                 val time = min * DateUtils.MINUTE_IN_MILLIS + sec * DateUtils.SECOND_IN_MILLIS + mil
                 val entry = LyricsEntry(time, text, words, agent = agent, isBackground = isBackground)
+                if (!romanization.isNullOrBlank()) {
+                    entry.romanizedTextFlow.value = romanization
+                }
                 if (!translation.isNullOrBlank()) {
                     entry.translatedTextFlow.value = translation
                 }
@@ -1461,5 +1537,96 @@ object LyricsUtils {
         return lyrics.contains(TIME_REGEX) ||
                 lyrics.contains(PAXSENIX_AGENT_LINE_REGEX) ||
                 lyrics.contains(PAXSENIX_BG_LINE_REGEX)
+    }
+
+    suspend fun applyRomanization(entries: List<LyricsEntry>): Boolean = withContext(Dispatchers.Default) {
+        if (entries.isEmpty()) return@withContext false
+        val fullText = entries.joinToString("\n") { it.text }
+        var changed = false
+        for (entry in entries) {
+            if (!entry.romanizedTextFlow.value.isNullOrBlank() || entry.text.isBlank()) continue
+            val romanized = if (PUNJABI_REGEX.containsMatchIn(entry.text)) {
+                romanizePunjabi(entry.text)
+            } else {
+                romanize(
+                    text = fullText,
+                    line = entry.text,
+                    enabledLanguages = ROMANIZATION_LANGUAGES,
+                    romanizeCyrillicByLine = false
+                )
+            }
+            val cleaned = romanized?.trim()
+            if (!cleaned.isNullOrEmpty() && !cleaned.equals(entry.text.trim(), ignoreCase = true)) {
+                entry.romanizedTextFlow.value = cleaned
+                changed = true
+            }
+        }
+        changed
+    }
+
+    suspend fun autoTranslateLyrics(entries: List<LyricsEntry>): Boolean = withContext(Dispatchers.IO) {
+        if (entries.isEmpty()) return@withContext false
+        // Preserve embedded provider translations if present
+        if (entries.any { !it.translatedTextFlow.value.isNullOrBlank() }) return@withContext false
+
+        val locale = Locale.getDefault()
+        val fullTag = locale.toLanguageTag().lowercase(Locale.ROOT)
+        val langCode = locale.language.lowercase(Locale.ROOT)
+        val targetLanguage = Language.codeLut[fullTag]
+            ?: Language.codeLut[langCode]
+            ?: if (langCode == "zh") Language.ChineseSimplified else Language.English
+        if (targetLanguage == Language.Auto) return@withContext false
+        val targetBase = targetLanguage.code.substringBefore('-')
+
+        val candidates = entries.filter { it.text.isNotBlank() }
+        if (candidates.isEmpty()) return@withContext false
+        if (targetBase == "en" && candidates.all { line -> line.text.all { it.code < 128 } }) {
+            return@withContext false
+        }
+
+        var changed = false
+        for (batch in candidates.chunked(30)) {
+            val payload = batch.joinToString("\n") { it.text.replace('\n', ' ').trim() }
+            val raw = runCatching {
+                Translate.translate(text = payload, from = Language.Auto, to = targetLanguage)
+            }.getOrNull() ?: continue
+
+            val root = runCatching { Json.parseToJsonElement(raw).jsonArray }.getOrNull() ?: continue
+            val detectedLang = root.getOrNull(2)?.jsonPrimitive?.contentOrNull
+                ?.lowercase(Locale.ROOT)
+                ?.substringBefore('-')
+            if (detectedLang != null && detectedLang == targetBase) {
+                return@withContext false
+            }
+
+            val sentences = root.getOrNull(0)?.jsonArray ?: continue
+            val translatedFull = buildString {
+                for (el in sentences) {
+                    el.jsonArray.getOrNull(0)?.jsonPrimitive?.contentOrNull?.let(::append)
+                }
+            }
+            val translatedLines = translatedFull.trimEnd('\n').split('\n')
+            if (translatedLines.size == batch.size) {
+                batch.forEachIndexed { idx, entry ->
+                    val tr = translatedLines[idx].trim()
+                    if (tr.isNotEmpty() && !tr.equals(entry.text.trim(), ignoreCase = true)) {
+                        entry.translatedTextFlow.value = tr
+                        changed = true
+                    }
+                }
+            } else {
+                // Fallback per-line if Google Translate altered line breaks inside a batch
+                val pairCount = minOf(batch.size, translatedLines.size)
+                for (idx in 0 until pairCount) {
+                    val tr = translatedLines[idx].trim()
+                    val entry = batch[idx]
+                    if (tr.isNotEmpty() && !tr.equals(entry.text.trim(), ignoreCase = true)) {
+                        entry.translatedTextFlow.value = tr
+                        changed = true
+                    }
+                }
+            }
+        }
+        changed
     }
 }

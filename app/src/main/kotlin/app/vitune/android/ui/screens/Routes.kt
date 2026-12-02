@@ -113,7 +113,7 @@ fun RouteHandlerScope.GlobalRoutes() {
             onSearch = { query ->
                 searchResultRoute(query)
 
-                if (!DataPreferences.pauseSearchHistory) query {
+                if (!DataPreferences.pauseSearchHistory && !DataPreferences.incognitoMode) query {
                     Database.insert(SearchQuery(query = query))
                 }
             },

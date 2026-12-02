@@ -109,16 +109,28 @@ fun HomeDiscovery(
         .padding(endPaddingValues)
 
     var discoverPage by persist<Result<Innertube.DiscoverPage>>("home/discovery")
+    var refreshNonce by remember { mutableStateOf(0) }
+    var isRefreshing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        if (discoverPage?.isSuccess != true) {
+    LaunchedEffect(refreshNonce) {
+        val forceRefresh = refreshNonce > 0
+        if (!forceRefresh && discoverPage?.isSuccess == true) return@LaunchedEffect
+        if (forceRefresh) isRefreshing = true
+        try {
             discoverPage = withContext(Dispatchers.IO) {
                 Innertube.discoverPage()
             }
+        } finally {
+            isRefreshing = false
         }
     }
 
-    BoxWithConstraints {
+    app.vitune.android.ui.components.themed.PullToRefreshContainer(
+        isRefreshing = isRefreshing,
+        onRefresh = { if (!isRefreshing) refreshNonce++ },
+        modifier = Modifier.fillMaxSize()
+    ) {
+        BoxWithConstraints {
         val widthFactor = if (isLandscape && maxWidth * 0.475f >= 320.dp) 0.475f else 0.75f
         val moodSnapLayoutInfoProvider = rememberSnapLayoutInfo(
             lazyGridState = moodGridState,
@@ -359,6 +371,7 @@ fun HomeDiscovery(
             icon = R.drawable.search,
             onClick = onSearchClick
         )
+        }
     }
 }
 

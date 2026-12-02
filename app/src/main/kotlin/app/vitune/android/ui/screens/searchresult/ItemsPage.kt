@@ -45,7 +45,9 @@ inline fun <T : Innertube.Item> ItemsPage(
     initialPlaceholderCount: Int = 8,
     continuationPlaceholderCount: Int = 3,
     emptyItemsText: String = stringResource(R.string.no_items_found),
-    noinline provider: (suspend (String?) -> Result<Innertube.ItemsPage<T>?>?)? = null
+    noinline provider: (suspend (String?) -> Result<Innertube.ItemsPage<T>?>?)? = null,
+    isRefreshing: Boolean = false,
+    noinline onRefresh: (() -> Unit)? = null
 ) = ItemsPage(
     tag = tag,
     header = { before, _ -> header(before) },
@@ -55,7 +57,9 @@ inline fun <T : Innertube.Item> ItemsPage(
     initialPlaceholderCount = initialPlaceholderCount,
     continuationPlaceholderCount = continuationPlaceholderCount,
     emptyItemsText = emptyItemsText,
-    provider = provider
+    provider = provider,
+    isRefreshing = isRefreshing,
+    onRefresh = onRefresh
 )
 
 @Composable
@@ -71,16 +75,37 @@ inline fun <T : Innertube.Item> ItemsPage(
     initialPlaceholderCount: Int = 8,
     continuationPlaceholderCount: Int = 3,
     emptyItemsText: String = stringResource(R.string.no_items_found),
-    noinline provider: (suspend (String?) -> Result<Innertube.ItemsPage<T>?>?)? = null
+    noinline provider: (suspend (String?) -> Result<Innertube.ItemsPage<T>?>?)? = null,
+    isRefreshing: Boolean = false,
+    noinline onRefresh: (() -> Unit)? = null
 ) {
     val [_, typography] = LocalAppearance.current
     val updatedProvider by rememberUpdatedState(provider)
     val lazyListState = rememberLazyListState()
     var itemsPage by persist<Innertube.ItemsPage<T>?>(tag)
+    var refreshNonce by remember { mutableStateOf(0) }
+    var internalRefreshing by remember { mutableStateOf(false) }
 
     val shouldLoad by remember {
         derivedStateOf {
             lazyListState.layoutInfo.visibleItemsInfo.any { it.key == "loading" }
+        }
+    }
+
+    LaunchedEffect(refreshNonce) {
+        if (refreshNonce <= 0) return@LaunchedEffect
+        val provideItems = updatedProvider ?: run {
+            internalRefreshing = false
+            return@LaunchedEffect
+        }
+        try {
+            withContext(Dispatchers.IO) {
+                provideItems(null)
+            }?.onSuccess {
+                itemsPage = it ?: Innertube.ItemsPage(null, null)
+            }?.exceptionOrNull()?.printStackTrace()
+        } finally {
+            internalRefreshing = false
         }
     }
 
@@ -99,7 +124,9 @@ inline fun <T : Innertube.Item> ItemsPage(
         }?.exceptionOrNull()?.printStackTrace()
     }
 
-    Box(modifier = modifier) {
+    val effectiveRefreshing = isRefreshing || internalRefreshing
+    val canRefresh = updatedProvider != null || onRefresh != null
+    val listBody: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {
         LazyColumn(
             state = lazyListState,
             contentPadding = LocalPlayerAwareWindowInsets.current
@@ -144,5 +171,24 @@ inline fun <T : Innertube.Item> ItemsPage(
         }
 
         FloatingActionsContainerWithScrollToTop(lazyListState = lazyListState)
+    }
+
+    if (canRefresh) {
+        app.vitune.android.ui.components.themed.PullToRefreshContainer(
+            isRefreshing = effectiveRefreshing,
+            onRefresh = {
+                if (!effectiveRefreshing) {
+                    if (updatedProvider != null) {
+                        internalRefreshing = true
+                        refreshNonce++
+                    }
+                    onRefresh?.invoke()
+                }
+            },
+            modifier = modifier,
+            content = listBody
+        )
+    } else {
+        Box(modifier = modifier, content = listBody)
     }
 }

@@ -255,6 +255,22 @@ fun LyricsSettings() = with(PlayerPreferences) {
                 onCheckedChange = { lyricsShowTranslation = it }
             )
 
+            AnimatedVisibility(visible = lyricsShowTranslation) {
+                SwitchSettingsEntry(
+                    title = stringResource(R.string.lyrics_auto_translate),
+                    text = stringResource(R.string.lyrics_auto_translate_description),
+                    isChecked = lyricsAutoTranslate,
+                    onCheckedChange = { lyricsAutoTranslate = it }
+                )
+            }
+
+            SwitchSettingsEntry(
+                title = stringResource(R.string.lyrics_romanization),
+                text = stringResource(R.string.lyrics_romanization_description),
+                isChecked = lyricsShowRomanization,
+                onCheckedChange = { lyricsShowRomanization = it }
+            )
+
             SwitchSettingsEntry(
                 title = stringResource(R.string.hide_lyrics_fullscreen_button),
                 text = stringResource(R.string.hide_lyrics_fullscreen_button_description),

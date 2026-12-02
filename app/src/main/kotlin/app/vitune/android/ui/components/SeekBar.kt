@@ -167,11 +167,12 @@ fun SeekBar(
                 position = scrubbingPosition ?: position,
                 duration = media.duration,
                 isPlaying = isActive,
+                enabled = !isGuestLocked,
                 color = color,
                 backgroundColor = backgroundColor,
                 showDuration = alwaysShowDuration || scrubbingPosition != null,
                 onSeek = { targetMs ->
-                    binder.player.seekTo(targetMs)
+                    if (!isGuestLocked) binder.player.seekTo(targetMs)
                 },
                 modifier = modifier
             )
@@ -182,11 +183,12 @@ fun SeekBar(
                 position = scrubbingPosition ?: position,
                 duration = media.duration,
                 isPlaying = isActive,
+                enabled = !isGuestLocked,
                 color = color,
                 backgroundColor = backgroundColor,
                 showDuration = alwaysShowDuration || scrubbingPosition != null,
                 onSeek = { targetMs ->
-                    binder.player.seekTo(targetMs)
+                    if (!isGuestLocked) binder.player.seekTo(targetMs)
                 },
                 modifier = modifier
             )

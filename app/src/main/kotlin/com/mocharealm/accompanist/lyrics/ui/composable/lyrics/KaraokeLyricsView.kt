@@ -104,6 +104,7 @@ fun KaraokeLyricsView(
     scrollAnimationSpec: AnimationSpec<Float> = tween(650, easing = FastOutSlowInEasing),
     autoScrollResumeDelayMillis: Long = 2500,
     scrollChain: LyricsScrollChain? = if (PlayerPreferences.lyricsBouncyScroll) LyricsScrollChain() else null,
+    footer: (@Composable () -> Unit)? = null,
 ) {
     val currentProvider by rememberUpdatedState(currentPosition)
     val timeProvider = remember { { currentProvider() } }
@@ -173,13 +174,14 @@ fun KaraokeLyricsView(
             mapping.itemIndex(timeline.focus.value.firstIndex)
         }
         SideEffect { listState.setInterludeItem(focus.activeInterludeIndex?.let(mapping::itemIndex) ?: -1) }
+        val hasFooter = footer != null
         val listItems =
-            remember(scene.lyrics, timeline, mapping) {
+            remember(scene.lyrics, timeline, mapping, hasFooter, density) {
                 sourceIndices.map { index ->
                     val line = scene.lyrics.lines[index]
                     LyricsListItem(
                         key = "${lyrics.lines[index].start}-${lyrics.lines[index].end}-$index",
-                        preserveAnchorOnHeightChange = false,
+                        preserveAnchorOnHeightChange = true,
                         settledHeightPx =
                             line?.let { prepared ->
                                 {
@@ -205,6 +207,16 @@ fun KaraokeLyricsView(
                                     (line?.phonetic?.size?.height ?: 0))
                                 .toInt(),
                     )
+                } + if (hasFooter) {
+                    listOf(
+                        LyricsListItem(
+                            key = "lyrics_credits_footer",
+                            preserveAnchorOnHeightChange = false,
+                            estimatedHeightPx = (72f * density.density).toInt(),
+                        )
+                    )
+                } else {
+                    emptyList()
                 }
             }
         val followModifier =
@@ -247,6 +259,9 @@ fun KaraokeLyricsView(
                         }
                         .lyricsEdgeFade(topFade, bottomFade, anchorOffset),
             ) { itemIndex ->
+                if (itemIndex >= sourceIndices.size) {
+                    footer?.invoke()
+                } else {
                 val index = sourceIndices[itemIndex]
                 val line = lyrics.lines[index]
                 val prepared = scene.lyrics.lines[index]
@@ -325,6 +340,7 @@ fun KaraokeLyricsView(
                                     showDebugRectangles = showDebugRectangles,
                                 )
                         }
+                }
                 }
             }
         }

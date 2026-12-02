@@ -66,16 +66,27 @@ fun PipedPlaylistSongList(
     val menuState = LocalMenuState.current
 
     var playlist by persist<Playlist>(tag = "pipedplaylist/$playlistId/playlistPage")
+    var refreshNonce by remember { mutableStateOf(0) }
+    var isRefreshing by remember { mutableStateOf(false) }
     val mediaItems = remember(playlist) {
         playlist?.videos?.mapNotNull { it.asMediaItem }?.toImmutableList()
     }
 
-    LaunchedEffect(Unit) {
-        playlist = withContext(Dispatchers.IO) {
-            Piped.playlist.songs(
-                session = session,
-                id = playlistId
-            )?.getOrNull()
+    LaunchedEffect(refreshNonce) {
+        val forceRefresh = refreshNonce > 0
+        if (forceRefresh) isRefreshing = true
+        try {
+            val fresh = withContext(Dispatchers.IO) {
+                Piped.playlist.songs(
+                    session = session,
+                    id = playlistId
+                )?.getOrNull()
+            }
+            if (fresh != null || playlist == null) {
+                playlist = fresh
+            }
+        } finally {
+            isRefreshing = false
         }
     }
 
@@ -92,7 +103,10 @@ fun PipedPlaylistSongList(
         thumbnailContent = thumbnailContent,
         modifier = modifier
     ) {
-        Box {
+        app.vitune.android.ui.components.themed.PullToRefreshContainer(
+            isRefreshing = isRefreshing,
+            onRefresh = { if (!isRefreshing) refreshNonce++ }
+        ) {
             LazyColumn(
                 state = lazyListState,
                 contentPadding = LocalPlayerAwareWindowInsets.current

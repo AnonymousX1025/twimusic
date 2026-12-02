@@ -649,4 +649,14 @@
     <string name="player_bottom_bar_stats_for_nerds">Stats for nerds</string>
     <string name="player_bottom_bar_canvas_toggle">Toggle canvas</string>
     <string name="save">Save</string>
+    <string name="incognito_mode">Incognito mode</string>
+    <string name="incognito_mode_description">Pause search history and stop reporting playback to YouTube Music and the local database</string>
+    <string name="incognito_quick_toggle">Incognito quick toggle button</string>
+    <string name="incognito_quick_toggle_description">Show a button below the settings button in the navigation rail to toggle Incognito mode</string>
+    <string name="lyrics_romanization">Show romanized lyrics</string>
+    <string name="lyrics_romanization_description">Transliterate non-Latin lyrics (Japanese, Korean, Chinese, Cyrillic, Devanagari) when available or automatically</string>
+    <string name="lyrics_auto_translate">Auto-translate lyrics</string>
+    <string name="lyrics_auto_translate_description">Automatically translate synced lyrics into your device language when translation is missing</string>
+    <string name="lyrics_written_by">Written by %1$s</string>
+    <string name="lyrics_provided_by">Lyrics provided by %1$s</string>
 </resources>

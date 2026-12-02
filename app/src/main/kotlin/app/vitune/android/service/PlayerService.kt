@@ -349,6 +349,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     withContext(Dispatchers.IO) {
                         YouTube.registerPlayback(videoId, nonce) {
                             AccountPreferences.reportHistory &&
+                                !DataPreferences.incognitoMode &&
                                 account == Triple(YouTube.cookie, YouTube.dataSyncId, YouTube.authUser)
                         }.getOrDefault(false)
                     }
@@ -376,6 +377,14 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             setSessionActivity(activityPendingIntent<MainActivity>())
             isActive = true
         }
+
+        mainScope.launch {
+            listenTogetherManager.isInRoom.collectLatest {
+                updateNotification()
+            }
+        }
+
+        registerListenTogetherNetworkCallback()
 
         coroutineScope.launch {
             var first = true
@@ -448,6 +457,23 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
     }
 
+    private var listenTogetherNetworkCallback: android.net.ConnectivityManager.NetworkCallback? = null
+
+    private fun registerListenTogetherNetworkCallback() {
+        val connectivityManager = getSystemService<android.net.ConnectivityManager>() ?: return
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) {
+                mainScope.launch {
+                    listenTogetherManager.onNetworkAvailable()
+                }
+            }
+        }
+        runCatching {
+            connectivityManager.registerDefaultNetworkCallback(callback)
+            listenTogetherNetworkCallback = callback
+        }
+    }
+
     private fun updateRepeatMode() {
         player.repeatMode = when {
             PlayerPreferences.trackLoopEnabled -> Player.REPEAT_MODE_ONE
@@ -457,7 +483,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (!player.shouldBePlaying || PlayerPreferences.stopWhenClosed) {
+        if ((!player.shouldBePlaying && !listenTogetherManager.isInRoom.value) || PlayerPreferences.stopWhenClosed) {
             broadcastPendingIntent<NotificationDismissReceiver>().send()
         }
         super.onTaskRemoved(rootIntent)
@@ -469,6 +495,13 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     override fun onDestroy() {
         runCatching {
             maybeSavePlayerQueue()
+
+            listenTogetherNetworkCallback?.let { cb ->
+                runCatching {
+                    getSystemService<android.net.ConnectivityManager>()?.unregisterNetworkCallback(cb)
+                }
+                listenTogetherNetworkCallback = null
+            }
 
             discordPresence.release()
             listenTogetherManager.close()
@@ -495,7 +528,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         super.onDestroy()
     }
 
-    override fun shouldBeInvincible() = !player.shouldBePlaying
+    override fun shouldBeInvincible() = !player.shouldBePlaying && !listenTogetherManager.isInRoom.value
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         handler.post {
@@ -515,7 +548,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         val mediaItem = eventTime.timeline[eventTime.windowIndex].mediaItem
 
-        if (!DataPreferences.pausePlaytime) {
+        if (!DataPreferences.pausePlaytime && !DataPreferences.incognitoMode) {
             query {
                 runCatching {
                     Database.incrementTotalPlayTimeMs(mediaItem.mediaId, totalPlayTimeMs)
@@ -523,7 +556,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             }
         }
 
-        if (!DataPreferences.pauseHistory) {
+        if (!DataPreferences.pauseHistory && !DataPreferences.incognitoMode) {
             query {
                 runCatching {
                     Database.insert(
@@ -1077,17 +1110,22 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             return
         }
 
-        if (player.shouldBePlaying && !isNotificationStarted) {
+        val keepForeground = player.shouldBePlaying || listenTogetherManager.isInRoom.value
+        if (keepForeground && !isNotificationStarted) {
             isNotificationStarted = true
             startForegroundService(this@PlayerService, intent<PlayerService>())
             startForeground()
             makeInvincible(false)
-            openEqualizer()
+            if (player.shouldBePlaying) openEqualizer()
         } else {
-            if (!player.shouldBePlaying) {
+            if (!keepForeground) {
                 isNotificationStarted = false
                 stopForeground(false)
                 makeInvincible(true)
+                closeEqualizer()
+            } else if (player.shouldBePlaying) {
+                openEqualizer()
+            } else {
                 closeEqualizer()
             }
             updateNotification()
@@ -1604,33 +1642,35 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                         runBlocking(Dispatchers.IO) { findMediaItem(mediaId) }
                     }.getOrNull()
 
-                    val extras = mediaItem?.mediaMetadata?.extras?.songBundle
-                    if (extras?.durationText == null) {
-                        format.approxDurationMs
-                            ?.toLongOrNull()
-                            ?.div(1000)
-                            ?.let(DateUtils::formatElapsedTime)
-                            ?.removePrefix("0")
-                            ?.let { durationText ->
-                                extras?.durationText = durationText
-                                Database.updateDurationText(mediaId, durationText)
-                            }
-                    }
+                    if (!DataPreferences.incognitoMode) {
+                        val extras = mediaItem?.mediaMetadata?.extras?.songBundle
+                        if (extras?.durationText == null) {
+                            format.approxDurationMs
+                                ?.toLongOrNull()
+                                ?.div(1000)
+                                ?.let(DateUtils::formatElapsedTime)
+                                ?.removePrefix("0")
+                                ?.let { durationText ->
+                                    extras?.durationText = durationText
+                                    Database.updateDurationText(mediaId, durationText)
+                                }
+                        }
 
-                    transaction {
-                        runCatching {
-                            mediaItem?.let(Database::insert)
-                            Database.insert(
-                                Format(
-                                    songId = mediaId,
-                                    itag = format.itag,
-                                    mimeType = format.mimeType,
-                                    bitrate = format.bitrate.toLong(),
-                                    loudnessDb = loudnessDb?.toFloat(),
-                                    contentLength = contentLength,
-                                    lastModified = format.lastModified
+                        transaction {
+                            runCatching {
+                                mediaItem?.let(Database::insert)
+                                Database.insert(
+                                    Format(
+                                        songId = mediaId,
+                                        itag = format.itag,
+                                        mimeType = format.mimeType,
+                                        bitrate = format.bitrate.toLong(),
+                                        loudnessDb = loudnessDb?.toFloat(),
+                                        contentLength = contentLength,
+                                        lastModified = format.lastModified
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
 

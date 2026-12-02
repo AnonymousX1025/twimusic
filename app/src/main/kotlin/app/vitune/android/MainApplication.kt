@@ -170,7 +170,10 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-            if (service is PlayerService.Binder) vm.binder = service
+            if (service is PlayerService.Binder) {
+                vm.binder = service
+                service.listenTogether.ensureConnected()
+            }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -186,6 +189,7 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
 
     override fun onStart() {
         super.onStart()
+        vm.binder?.listenTogether?.ensureConnected()
         bindService(intent<PlayerService>(), serviceConnection, BIND_AUTO_CREATE)
     }
 
@@ -197,6 +201,9 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
         }
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.decorView.isForceDarkAllowed = false
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.attributes = window.attributes.apply {
                 layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS

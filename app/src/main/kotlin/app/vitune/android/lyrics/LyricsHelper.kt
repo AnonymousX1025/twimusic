@@ -76,7 +76,12 @@ object LyricsHelper {
                                     if (rawLyrics.isNotBlank()) {
                                         val filtered = LyricsUtils.filterLyricsCreditLines(rawLyrics)
                                         if (filtered.isNotBlank()) {
-                                            channel.send(Triple(index, provider.name, filtered))
+                                            val tagged = if (LyricsUtils.extractMetadata(filtered).provider != null) {
+                                                filtered
+                                            } else {
+                                                "[x-provider:${provider.name.replace("]", ")")}]\n$filtered"
+                                            }
+                                            channel.send(Triple(index, provider.name, tagged))
                                         }
                                     }
                                 }.onFailure { e ->
@@ -205,7 +210,12 @@ object LyricsHelper {
                     if (rawLyrics.isNotBlank()) {
                         val filtered = LyricsUtils.filterLyricsCreditLines(rawLyrics)
                         if (filtered.isNotBlank()) {
-                            callback(LyricsWithProvider(filtered, provider.name))
+                            val tagged = if (LyricsUtils.extractMetadata(filtered).provider != null) {
+                                filtered
+                            } else {
+                                "[x-provider:${provider.name.replace("]", ")")}]\n$filtered"
+                            }
+                            callback(LyricsWithProvider(tagged, provider.name))
                         }
                     }
                 }

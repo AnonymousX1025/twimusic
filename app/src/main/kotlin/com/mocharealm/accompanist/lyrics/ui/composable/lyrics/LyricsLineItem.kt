@@ -30,7 +30,20 @@ import androidx.compose.ui.unit.dp
 import app.vitune.android.preferences.PlayerPreferences
 
 /** Upper bound of the blur radius in dp, so far-away lines stay a soft shape instead of vanishing. */
-private const val MAX_BLUR_DP = 8f
+private const val MAX_BLUR_DP = 6f
+
+private val blurEffectCache = java.util.concurrent.ConcurrentHashMap<Int, BlurEffect>()
+
+private fun cachedBlurEffect(radiusPx: Float): BlurEffect? {
+    // Quantize blur radius to 1.5px buckets and reuse BlurEffect instances so Exynos/Mali GPUs
+    // don't rebuild Skia RenderNode blur shaders on every animation frame.
+    val bucket = (radiusPx / 1.5f).let { kotlin.math.round(it).toInt() }
+    if (bucket <= 0) return null
+    return blurEffectCache.getOrPut(bucket) {
+        val quantized = bucket * 1.5f
+        BlurEffect(quantized, quantized, TileMode.Decal)
+    }
+}
 
 
 @Composable
@@ -95,7 +108,7 @@ fun LyricsLineItem(
                         !PlayerPreferences.lyricsOptimizedAndroid12
                     ) {
                         val radius = blurPx()
-                        if (radius <= 0.5f) null else BlurEffect(radius, radius, TileMode.Clamp)
+                        if (radius <= 0.5f) null else cachedBlurEffect(radius)
                     } else null
             }
     ) {

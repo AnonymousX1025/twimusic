@@ -66,6 +66,8 @@ fun AlbumScreen(browseId: String) {
     var album by persist<Album?>("album/$browseId/album")
     var albumPage by persist<Innertube.PlaylistOrAlbumPage?>("album/$browseId/albumPage")
     var songs by persistList<Song>("album/$browseId/songs")
+    var refreshNonce by rememberSaveable { mutableStateOf(0) }
+    var isRefreshing by remember { mutableStateOf(false) }
 
     PersistMapCleanup(prefix = "album/$browseId/")
 
@@ -87,46 +89,51 @@ fun AlbumScreen(browseId: String) {
             }
     }
 
-    LaunchedEffect(browseId) {
-        withContext(Dispatchers.IO) {
-            Innertube
-                .albumPage(BrowseBody(browseId = browseId))
-                ?.completed()
-                ?.onSuccess { newAlbumPage ->
-                    albumPage = newAlbumPage
+    LaunchedEffect(browseId, refreshNonce) {
+        if (refreshNonce > 0) isRefreshing = true
+        try {
+            withContext(Dispatchers.IO) {
+                Innertube
+                    .albumPage(BrowseBody(browseId = browseId))
+                    ?.completed()
+                    ?.onSuccess { newAlbumPage ->
+                        albumPage = newAlbumPage
 
-                    transaction {
-                        Database.clearAlbum(browseId)
+                        transaction {
+                            Database.clearAlbum(browseId)
 
-                        Database.upsert(
-                            album = Album(
-                                id = browseId,
-                                title = newAlbumPage.title,
-                                description = newAlbumPage.description,
-                                thumbnailUrl = newAlbumPage.thumbnail?.url,
-                                year = newAlbumPage.year,
-                                authorsText = newAlbumPage.authors
-                                    ?.joinToString("") { it.name.orEmpty() },
-                                shareUrl = newAlbumPage.url,
-                                timestamp = System.currentTimeMillis(),
-                                bookmarkedAt = album?.bookmarkedAt,
-                                otherInfo = newAlbumPage.otherInfo
-                            ),
-                            songAlbumMaps = newAlbumPage
-                                .songsPage
-                                ?.items
-                                ?.map { it.asMediaItem }
-                                ?.onEach { Database.insert(it) }
-                                ?.mapIndexed { position, mediaItem ->
-                                    SongAlbumMap(
-                                        songId = mediaItem.mediaId,
-                                        albumId = browseId,
-                                        position = position
-                                    )
-                                } ?: emptyList()
-                        )
-                    }
-                }?.exceptionOrNull()?.printStackTrace()
+                            Database.upsert(
+                                album = Album(
+                                    id = browseId,
+                                    title = newAlbumPage.title,
+                                    description = newAlbumPage.description,
+                                    thumbnailUrl = newAlbumPage.thumbnail?.url,
+                                    year = newAlbumPage.year,
+                                    authorsText = newAlbumPage.authors
+                                        ?.joinToString("") { it.name.orEmpty() },
+                                    shareUrl = newAlbumPage.url,
+                                    timestamp = System.currentTimeMillis(),
+                                    bookmarkedAt = album?.bookmarkedAt,
+                                    otherInfo = newAlbumPage.otherInfo
+                                ),
+                                songAlbumMaps = newAlbumPage
+                                    .songsPage
+                                    ?.items
+                                    ?.map { it.asMediaItem }
+                                    ?.onEach { Database.insert(it) }
+                                    ?.mapIndexed { position, mediaItem ->
+                                        SongAlbumMap(
+                                            songId = mediaItem.mediaId,
+                                            albumId = browseId,
+                                            position = position
+                                        )
+                                    } ?: emptyList()
+                            )
+                        }
+                    }?.exceptionOrNull()?.printStackTrace()
+            }
+        } finally {
+            isRefreshing = false
         }
     }
 
@@ -212,6 +219,13 @@ fun AlbumScreen(browseId: String) {
                             afterHeaderContent = {
                                 if (album == null) PlaylistInfo(playlist = albumPage)
                                 else PlaylistInfo(playlist = album)
+                            },
+                            isRefreshing = isRefreshing,
+                            onRefresh = {
+                                if (!isRefreshing) {
+                                    isRefreshing = true
+                                    refreshNonce++
+                                }
                             }
                         )
 
@@ -230,6 +244,13 @@ fun AlbumScreen(browseId: String) {
                                                 continuation = null
                                             )
                                         )
+                                    }
+                                },
+                                isRefreshing = isRefreshing,
+                                onRefresh = {
+                                    if (!isRefreshing) {
+                                        isRefreshing = true
+                                        refreshNonce++
                                     }
                                 },
                                 itemContent = { album ->

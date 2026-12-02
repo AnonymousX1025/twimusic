@@ -199,6 +199,7 @@ object LrcRedLyricsProvider : LyricsProvider {
         val beginRegex = Regex("""begin="([^"]+)"""")
         val roleRegex = Regex("""(?:ttm:role|role)="([^"]+)"""")
         val agentRegex = Regex("""(?:ttm:agent|agent)="([^"]+)"""")
+        val writers = app.vitune.android.betterlyrics.TTMLParser.extractSongWriters(ttml)
         
         val lines = buildMap<Long, MutableList<String>> {
             for (pMatch in pRegex.findAll(ttml)) {
@@ -212,11 +213,12 @@ object LrcRedLyricsProvider : LyricsProvider {
                 val fgPieces = mutableListOf<Pair<Long, String>>()
                 val bgPieces = mutableListOf<Pair<Long, String>>()
                 val translationBuilder = StringBuilder()
+                val romanBuilder = StringBuilder()
                 var currentSpanMs: Long = lineStartMs
                 
                 val bgStack = mutableListOf<Boolean>()
                 val transStack = mutableListOf<Boolean>()
-                val skipStack = mutableListOf<Boolean>()
+                val romanStack = mutableListOf<Boolean>()
                 val timeStack = mutableListOf<Long>()
                 
                 for (tokenMatch in tokenRegex.findAll(innerHtml)) {
@@ -227,7 +229,7 @@ object LrcRedLyricsProvider : LyricsProvider {
                         if (tag.startsWith("</")) {
                             if (bgStack.isNotEmpty()) bgStack.removeLast()
                             if (transStack.isNotEmpty()) transStack.removeLast()
-                            if (skipStack.isNotEmpty()) skipStack.removeLast()
+                            if (romanStack.isNotEmpty()) romanStack.removeLast()
                             if (timeStack.isNotEmpty()) {
                                 timeStack.removeLast()
                                 currentSpanMs = timeStack.lastOrNull() ?: lineStartMs
@@ -235,12 +237,12 @@ object LrcRedLyricsProvider : LyricsProvider {
                         } else if (tag.startsWith("<span") || tag.startsWith("<s ")) {
                             val role = roleRegex.find(tag)?.groupValues?.get(1)
                             val isTrans = role == "x-translation"
-                            val isSkip = role == "x-roman"
+                            val isRoman = role == "x-roman"
                             val isBg = role == "x-bg"
                             
                             bgStack.add(isBg || (bgStack.lastOrNull() ?: false))
                             transStack.add(isTrans || (transStack.lastOrNull() ?: false))
-                            skipStack.add(isSkip || isTrans || (skipStack.lastOrNull() ?: false))
+                            romanStack.add(isRoman || (romanStack.lastOrNull() ?: false))
                             
                             val tBegin = beginRegex.find(tag)?.groupValues?.get(1)
                             if (tBegin != null) {
@@ -258,7 +260,10 @@ object LrcRedLyricsProvider : LyricsProvider {
                             translationBuilder.append(text)
                             continue
                         }
-                        if (skipStack.lastOrNull() == true) continue
+                        if (romanStack.lastOrNull() == true) {
+                            romanBuilder.append(text)
+                            continue
+                        }
                         val isBackground = bgStack.lastOrNull() == true
                         val cleanText = text.replace(Regex("""\s+"""), " ")
                         if (cleanText.isNotEmpty()) {
@@ -268,7 +273,8 @@ object LrcRedLyricsProvider : LyricsProvider {
                     }
                 }
                 
-                val trText = translationBuilder.toString().replace(Regex("""\s+"""), " ").trim()
+                val trText = translationBuilder.toString().replace(Regex("""\s+"""), " ").trim().replace("}", ")")
+                val romanText = romanBuilder.toString().replace(Regex("""\s+"""), " ").trim().replace("}", ")")
 
                 fun buildLine(pieces: List<Pair<Long, String>>, isBg: Boolean) {
                     if (pieces.isEmpty()) return
@@ -276,6 +282,7 @@ object LrcRedLyricsProvider : LyricsProvider {
                     
                     if (isBg) sb.append("{bg}")
                     if (agent != null) sb.append("{agent:$agent}")
+                    if (romanText.isNotEmpty() && !isBg) sb.append("{roman:$romanText}")
                     if (trText.isNotEmpty() && !isBg) sb.append("{tr:$trText}")
                     
                     var lastMs = -1L
@@ -301,7 +308,8 @@ object LrcRedLyricsProvider : LyricsProvider {
             }
         }.entries.sortedBy { it.key }
         
-        return lines.joinToString("\n") { (timeMs, list) ->
+        val header = if (writers.isNotEmpty()) "[x-writers:${writers.joinToString(", ").replace("]", ")")}]\n" else ""
+        return header + lines.joinToString("\n") { (timeMs, list) ->
             list.joinToString("\n") { text ->
                 "[${formatTime(timeMs)}]$text"
             }

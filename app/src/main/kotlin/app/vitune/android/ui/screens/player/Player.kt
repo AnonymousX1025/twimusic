@@ -639,22 +639,22 @@ fun Player(
         // Wide / Bleed also show covers that have no canvas in their own style, unless the user
         // turned that off: then those covers use the normal cover box.
         val staticUsesCanvasStyle = PlayerPreferences.canvasStyleForStaticCovers
-        val isBleedActive = isFullscreenArtworkStyle && (isCanvasActive || staticUsesCanvasStyle)
-        // When static covers don't use Bleed style, keep the normal cover box visible until the
-        // Bleed canvas video is actually ready, while keeping FullscreenThumbnailBackground composed.
-        val isBleedVisible = isBleedActive && (staticUsesCanvasStyle || isVideoReady)
         val isWideStyle = PlayerPreferences.canvasStyle == PlayerPreferences.CanvasStyle.Wide
 
-        // Wide + "style for covers without canvas": every canvas (also square ones, e.g. when a track
-        // only has a square loop) is shown in the wide style instead of inside the cover box.
-        val wideShowsEveryCanvas = isWideStyle && staticUsesCanvasStyle
-        val shouldShowInCover = !isFullscreenArtworkStyle && !wideShowsEveryCanvas && (
+        // Wide / Bleed + "style for covers without canvas": every canvas (also square ones, e.g.
+        // when a track only has a square loop) is shown in that style instead of inside the cover box.
+        val showsEveryCanvas = (isWideStyle || isFullscreenArtworkStyle) && staticUsesCanvasStyle
+        val shouldShowInCover = !showsEveryCanvas && (
             preferCover || (!artworkSquareVideo.isNullOrBlank() && artworkTallVideo.isNullOrBlank() && canvasVideoUrl == artworkSquareVideo)
         )
 
-        var isSquareCanvas by remember(canvasVideoUrl, shouldShowInCover, wideShowsEveryCanvas) {
+        var isSquareCanvas by remember(canvasVideoUrl, shouldShowInCover, showsEveryCanvas) {
             mutableStateOf(shouldShowInCover)
         }
+        val isBleedActive = isFullscreenArtworkStyle && (staticUsesCanvasStyle || (isCanvasActive && !isSquareCanvas))
+        // When static covers don't use Bleed style, keep the normal cover box visible until the
+        // Bleed canvas video is actually ready, while keeping FullscreenThumbnailBackground composed.
+        val isBleedVisible = isBleedActive && (staticUsesCanvasStyle || isVideoReady)
         var isTallCanvasVideo by remember(canvasVideoUrl, artworkTallVideo, spotifyCanvasUrl) {
             mutableStateOf(
                 !canvasVideoUrl.isNullOrBlank() &&
@@ -804,7 +804,7 @@ fun Player(
                                 // Cover style always keeps the canvas inside the cover square (it is cropped
                                 // to fill it, whatever the video's proportions are).
                                 isSquareCanvas = when {
-                                    isFullscreenArtworkStyle || wideShowsEveryCanvas -> false
+                                    showsEveryCanvas -> false
                                     preferCover -> true
                                     else -> aspectRatio in 0.82f..1.22f
                                 }
@@ -1886,8 +1886,16 @@ private fun FullscreenArtworkOverlay(
                 onPinch = { onEnterPip() }
             )
             .onSwipe(
-                onSwipeLeft = { binder?.player?.forceSeekToNext() },
-                onSwipeRight = { binder?.player?.forceSeekToPrevious(seekToStart = false) }
+                onSwipeLeft = {
+                    if (binder?.listenTogether?.isGuestPlaybackLocked != true) {
+                        binder?.player?.forceSeekToNext()
+                    }
+                },
+                onSwipeRight = {
+                    if (binder?.listenTogether?.isGuestPlaybackLocked != true) {
+                        binder?.player?.forceSeekToPrevious(seekToStart = false)
+                    }
+                }
             )
             .pointerInput(isShowingLyrics, isShowingStatsForNerds) {
                 if (!isShowingLyrics) {

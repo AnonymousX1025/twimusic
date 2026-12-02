@@ -175,10 +175,17 @@ fun Queue(
     var previousMediaId by remember { mutableStateOf(windows[mediaItemIndex].mediaItem.mediaId) }
 
     val lazyListState = rememberLazyListState()
+    val roomRole by binder.listenTogether.role.collectAsState()
+    val isInRoom by binder.listenTogether.isInRoom.collectAsState()
+    val isGuestLocked = app.vitune.android.preferences.ListenTogetherPreferences.enabled &&
+        isInRoom &&
+        roomRole == app.vitune.android.listentogether.ListenTogetherRoomRole.GUEST
     val reorderingState = rememberReorderingState(
         lazyListState = lazyListState,
         key = windows,
-        onDragEnd = binder.player::moveMediaItem
+        onDragEnd = { fromIndex, toIndex ->
+            if (!isGuestLocked) binder.player.moveMediaItem(fromIndex, toIndex)
+        }
     )
 
     val visibleSuggestions by remember {
@@ -377,17 +384,22 @@ fun Queue(
                                     }
                                 },
                                 trailingContent = {
-                                    ReorderHandle(
-                                        reorderingState = reorderingState,
-                                        index = i
-                                    )
+                                    if (!isGuestLocked) {
+                                        ReorderHandle(
+                                            reorderingState = reorderingState,
+                                            index = i
+                                        )
+                                    }
                                 },
                                 modifier = Modifier
                                     .animateItemPlacement(reorderingState)
-                                    .draggedItem(
-                                        reorderingState = reorderingState,
-                                        index = i
-                                    )
+                                    .let {
+                                        if (isGuestLocked) it
+                                        else it.draggedItem(
+                                            reorderingState = reorderingState,
+                                            index = i
+                                        )
+                                    }
                                     .then(
                                         if (isExpressive) {
                                             Modifier
@@ -406,13 +418,14 @@ fun Queue(
                                             menuState.display {
                                                 QueuedMediaItemMenu(
                                                     mediaItem = window.mediaItem,
-                                                    indexInQueue = if (isPlayingThisMediaItem) null
+                                                    indexInQueue = if (isPlayingThisMediaItem || isGuestLocked) null
                                                     else window.firstPeriodIndex,
                                                     onDismiss = menuState::hide
                                                 )
                                             }
                                         },
                                         onClick = {
+                                            if (isGuestLocked) return@combinedClickable
                                             if (isPlayingThisMediaItem) {
                                                 if (shouldBePlaying) binder.player.pause() else binder.player.play()
                                             } else {
@@ -422,7 +435,7 @@ fun Queue(
                                         }
                                     )
                                     .let {
-                                        if (PlayerPreferences.horizontalSwipeToRemoveItem && !isPlayingThisMediaItem)
+                                        if (!isGuestLocked && PlayerPreferences.horizontalSwipeToRemoveItem && !isPlayingThisMediaItem)
                                             it.swipeToClose(
                                                 key = windows,
                                                 delay = 100.milliseconds,
@@ -459,34 +472,36 @@ fun Queue(
                                         BaseMediaItemMenu(
                                             onDismiss = { menuState.hide() },
                                             mediaItem = it,
-                                            onEnqueue = { binder.player.enqueue(it) },
-                                            onPlayNext = { binder.player.addNext(it) }
+                                            onEnqueue = if (isGuestLocked) null else { mediaItem -> binder.player.enqueue(mediaItem) },
+                                            onPlayNext = if (isGuestLocked) null else { mediaItem -> binder.player.addNext(mediaItem) }
                                         )
                                     }
                                 },
                                 trailingContent = {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(
-                                            space = 12.dp,
-                                            alignment = Alignment.End
-                                        )
-                                    ) {
-                                        IconButton(
-                                            icon = R.drawable.play_skip_forward,
-                                            color = colorPalette.text,
-                                            onClick = {
-                                                binder.player.addNext(it)
-                                            },
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        IconButton(
-                                            icon = R.drawable.enqueue,
-                                            color = colorPalette.text,
-                                            onClick = {
-                                                binder.player.enqueue(it)
-                                            },
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                    if (!isGuestLocked) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(
+                                                space = 12.dp,
+                                                alignment = Alignment.End
+                                            )
+                                        ) {
+                                            IconButton(
+                                                icon = R.drawable.play_skip_forward,
+                                                color = colorPalette.text,
+                                                onClick = {
+                                                    binder.player.addNext(it)
+                                                },
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            IconButton(
+                                                icon = R.drawable.enqueue,
+                                                color = colorPalette.text,
+                                                onClick = {
+                                                    binder.player.enqueue(it)
+                                                },
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                 }
                             )
@@ -514,9 +529,10 @@ fun Queue(
                 FloatingActionsContainerWithScrollToTop(
                     lazyListState = lazyListState,
                     icon = R.drawable.shuffle,
-                    visible = !reorderingState.isDragging,
+                    visible = !isGuestLocked && !reorderingState.isDragging,
                     insets = windowInsets.only(WindowInsetsSides.Horizontal),
                     onClick = {
+                        if (isGuestLocked) return@FloatingActionsContainerWithScrollToTop
                         reorderingState.coroutineScope.launch {
                             lazyListState.smoothScrollToTop()
                         }.invokeOnCompletion {
@@ -539,7 +555,9 @@ fun Queue(
                 TextToggle(
                     state = PlayerPreferences.queueLoopEnabled,
                     toggleState = {
-                        PlayerPreferences.queueLoopEnabled = !PlayerPreferences.queueLoopEnabled
+                        if (!isGuestLocked) {
+                            PlayerPreferences.queueLoopEnabled = !PlayerPreferences.queueLoopEnabled
+                        }
                     },
                     name = stringResource(R.string.queue_loop)
                 )

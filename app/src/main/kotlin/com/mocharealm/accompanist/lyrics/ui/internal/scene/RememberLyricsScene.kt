@@ -27,6 +27,7 @@ internal fun rememberLyricsScene(
             val session = withContext(Dispatchers.Default) {
                 LyricsSession(request.lyrics, preparedLyrics ?: request.prepare())
             }
+            session.timeline.update(position())
             layoutState.value = session
             // External geometry is caller-owned, including its font invalidation policy.
             if (preparedLyrics != null) return@LaunchedEffect
@@ -38,6 +39,7 @@ internal fun rememberLyricsScene(
     val timeline = session.timeline
     val items = session.items
     LaunchedEffect(timeline) {
+        timeline.update(position())
         snapshotFlow { position() }.collect { timeline.update(it) }
     }
     val sceneState = remember(prepared, timeline) {

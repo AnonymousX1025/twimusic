@@ -296,6 +296,29 @@ inline fun NavigationRail(
                     )
                 }
 
+                if (app.vitune.android.preferences.DataPreferences.showIncognitoQuickToggle) {
+                    Image(
+                        painter = painterResource(R.drawable.ms_incognito),
+                        contentDescription = stringResource(R.string.incognito_mode),
+                        colorFilter = ColorFilter.tint(
+                            if (app.vitune.android.preferences.DataPreferences.incognitoMode) colorPalette.accent
+                            else colorPalette.textDisabled
+                        ),
+                        modifier = Modifier
+                            .let {
+                                if (isExpressive) it.background(colorPalette.background1, CircleShape)
+                                else it
+                            }
+                            .clip(CircleShape)
+                            .clickable {
+                                app.vitune.android.preferences.DataPreferences.incognitoMode =
+                                    !app.vitune.android.preferences.DataPreferences.incognitoMode
+                            }
+                            .padding(all = 12.dp)
+                            .size(22.dp)
+                    )
+                }
+
                 if (DiscordPreferences.showQuickToggle) {
                     Image(
                         painter = painterResource(R.drawable.discord),

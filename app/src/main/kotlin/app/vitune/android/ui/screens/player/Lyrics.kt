@@ -342,14 +342,22 @@ fun Lyrics(
 
                             val rawLyrics = fetched.lyrics
                             val isSynced = rawLyrics.contains(Regex("\\[\\d+:\\d+"))
-                            val plainLyrics = if (isSynced) {
-                                rawLyrics.lines()
-                                    .map { it.replace(Regex("\\[\\d+:\\d+[^]]*\\]|<[^>]+>"), "").trim() }
-                                    .filter { it.isNotBlank() }
-                                    .joinToString("\n")
-                            } else rawLyrics
+                            val plainBody = if (isSynced) {
+                                LyricsUtils.stripMetadataTags(
+                                    rawLyrics.lines()
+                                        .map { it.replace(Regex("\\[\\d+:\\d+[^]]*\\]|<[^>]+>"), "").trim() }
+                                        .filter { it.isNotBlank() }
+                                        .joinToString("\n")
+                                )
+                            } else LyricsUtils.stripMetadataTags(rawLyrics)
+                            val metaHeader = buildList {
+                                LyricsUtils.extractMetadata(rawLyrics).provider?.let { add("[x-provider:${it.replace("]", ")")}]") }
+                                LyricsUtils.extractMetadata(rawLyrics).writers?.let { add("[x-writers:${it.replace("]", ")")}]") }
+                            }.joinToString("\n")
+                            val plainLyrics = if (plainBody.isBlank()) "" else if (metaHeader.isNotEmpty()) "$metaHeader\n$plainBody" else plainBody
 
-                            val fixed = currentLyrics?.fixed?.takeIf { it.isNotBlank() } ?: plainLyrics.ifBlank { null }
+                            val fixed = currentLyrics?.fixed?.takeIf { LyricsUtils.stripMetadataTags(it).isNotBlank() }
+                                ?: plainLyrics.ifBlank { null }
                             val synced = if (isSynced) rawLyrics else currentLyrics?.synced?.takeIf { it.isNotBlank() }
 
                             val updatedLyrics = Lyrics(
@@ -371,7 +379,7 @@ fun Lyrics(
 
                         error =
                             (shouldShowSynchronizedLyrics && lyrics?.synced?.isBlank() == true) ||
-                            (!shouldShowSynchronizedLyrics && lyrics?.fixed?.isBlank() == true)
+                            (!shouldShowSynchronizedLyrics && LyricsUtils.stripMetadataTags(lyrics?.fixed.orEmpty()).isBlank())
                     }
             }
         }.exceptionOrNull()?.let {
@@ -383,8 +391,9 @@ fun Lyrics(
 
     if (editing) TextFieldDialog(
         hintText = stringResource(R.string.enter_lyrics),
-        initialTextInput = (if (shouldShowSynchronizedLyrics) lyrics?.synced else lyrics?.fixed)
-            .orEmpty(),
+        initialTextInput = LyricsUtils.stripMetadataTags(
+            (if (shouldShowSynchronizedLyrics) lyrics?.synced else lyrics?.fixed).orEmpty()
+        ),
         singleLine = false,
         maxLines = 10,
         isTextInputValid = { true },
@@ -526,17 +535,41 @@ fun Lyrics(
             }
         }
 
+        val lyricsCredits = remember(lyrics?.synced, lyrics?.fixed, showSynchronizedLyrics) {
+            val source = if (showSynchronizedLyrics) lyrics?.synced ?: lyrics?.fixed else lyrics?.fixed ?: lyrics?.synced
+            source?.let(LyricsUtils::extractMetadata) ?: app.vitune.android.lyrics.LyricsCredits()
+        }
+
+        var metadataRevision by remember(parsedEntries) { mutableIntStateOf(0) }
+        val showTranslationPref = PlayerPreferences.lyricsShowTranslation
+        val autoTranslatePref = PlayerPreferences.lyricsAutoTranslate
+        val showRomanizationPref = PlayerPreferences.lyricsShowRomanization
+        LaunchedEffect(parsedEntries, showRomanizationPref, showTranslationPref, autoTranslatePref) {
+            if (parsedEntries.isEmpty()) return@LaunchedEffect
+            if (showRomanizationPref && LyricsUtils.applyRomanization(parsedEntries)) {
+                metadataRevision++
+            }
+            if (showTranslationPref && autoTranslatePref && LyricsUtils.autoTranslateLyrics(parsedEntries)) {
+                metadataRevision++
+            }
+        }
+
         invalidLrc = showSynchronizedLyrics && !lyrics?.synced.isNullOrBlank() && parsedEntries.isEmpty()
 
-        var currentPositionMs by remember { mutableLongStateOf(0L) }
-        LaunchedEffect(binder?.player, lyrics?.startTime) {
+        var currentPositionMs by remember {
+            mutableLongStateOf(
+                ((binder?.player?.currentPosition ?: 0L) - (lyrics?.startTime ?: 0L)).coerceAtLeast(0L)
+            )
+        }
+        LaunchedEffect(binder?.player, lyrics?.startTime, mediaId, isActive) {
             val player = binder?.player ?: return@LaunchedEffect
             val lyricsStart = lyrics?.startTime ?: 0L
             var smoothPositionMs = (player.currentPosition - lyricsStart).coerceAtLeast(0L)
+            currentPositionMs = smoothPositionMs
             var lastFrameTimeMs = android.os.SystemClock.elapsedRealtime()
             var wasPlaying = false
 
-            while (isActive) {
+            while (coroutineContext[kotlinx.coroutines.Job]?.isActive != false) {
                 val isPlaying = player.isPlaying
                 val rawPos = (player.currentPosition - lyricsStart).coerceAtLeast(0L)
                 val now = android.os.SystemClock.elapsedRealtime()
@@ -612,6 +645,16 @@ fun Lyrics(
             var isAnimating by remember { mutableStateOf(false) }
             var isAutoScrollEnabled by rememberSaveable { mutableStateOf(true) }
             var lastPreviewTime by remember { mutableLongStateOf(0L) }
+
+            LaunchedEffect(synchronized, isActive, parsedEntries) {
+                if (synchronized && isActive && parsedEntries.isNotEmpty()) {
+                    val rawPos = ((binder?.player?.currentPosition ?: 0L) - (lyrics?.startTime ?: 0L)).coerceAtLeast(0L)
+                    currentPositionMs = rawPos
+                    isAutoScrollEnabled = true
+                    lastPreviewTime = 0L
+                    accompanistListState.resumeAutoScroll(rawPos.toInt(), activeIndex.coerceAtLeast(0))
+                }
+            }
 
             if (synchronized) {
                 LaunchedEffect(lastPreviewTime) {
@@ -766,14 +809,11 @@ fun Lyrics(
                             ) { index, entry ->
                                 val isActive = index == activeIndex
                                 val textColor = if (isActive) colorPalette.onOverlay else colorPalette.onOverlay.copy(alpha = 0.5f)
-                                BasicText(
-                                    text = entry.text,
-                                    style = TextStyle(
-                                        fontSize = 20.sp,
-                                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                                        color = textColor,
-                                        textAlign = TextAlign.Center
-                                    ),
+                                val subColor = if (isActive) colorPalette.onOverlay.copy(alpha = 0.8f) else colorPalette.onOverlay.copy(alpha = 0.42f)
+                                val romanText by entry.romanizedTextFlow.collectAsState()
+                                val translatedText by entry.translatedTextFlow.collectAsState()
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable(
@@ -789,14 +829,64 @@ fun Lyrics(
                                             }
                                         )
                                         .padding(vertical = 10.dp, horizontal = 24.dp)
-                                )
+                                ) {
+                                    if (PlayerPreferences.lyricsShowRomanization && !romanText.isNullOrBlank()) {
+                                        BasicText(
+                                            text = romanText.orEmpty(),
+                                            style = TextStyle(
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = subColor,
+                                                textAlign = TextAlign.Center,
+                                                fontFamily = typography.m.fontFamily
+                                            ),
+                                            modifier = Modifier.padding(bottom = 2.dp)
+                                        )
+                                    }
+                                    BasicText(
+                                        text = entry.text,
+                                        style = TextStyle(
+                                            fontSize = 20.sp,
+                                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                            color = textColor,
+                                            textAlign = TextAlign.Center,
+                                            fontFamily = if (PlayerPreferences.lyricsUseAppFont) typography.m.fontFamily else null
+                                        )
+                                    )
+                                    if (PlayerPreferences.lyricsShowTranslation && !translatedText.isNullOrBlank()) {
+                                        BasicText(
+                                            text = translatedText.orEmpty(),
+                                            style = TextStyle(
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = subColor,
+                                                textAlign = TextAlign.Center,
+                                                fontFamily = typography.m.fontFamily
+                                            ),
+                                            modifier = Modifier.padding(top = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (lyricsCredits.writers != null || lyricsCredits.provider != null) {
+                                item(key = "credits") {
+                                    LyricsCreditsFooter(
+                                        credits = lyricsCredits,
+                                        textAlign = TextAlign.Center,
+                                        color = colorPalette.onOverlay.copy(alpha = 0.6f),
+                                        fontFamily = if (PlayerPreferences.lyricsUseAppFont) typography.m.fontFamily else null,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 24.dp, vertical = 20.dp)
+                                    )
+                                }
                             }
                             item(key = "footer") {
                                 Spacer(modifier = Modifier.height(containerMaxHeight * 0.5f))
                             }
                         }
                     } else {
-                        val syncedLyrics = remember(parsedEntries) {
+                        val syncedLyrics = remember(parsedEntries, metadataRevision) {
                             parsedEntries.toSyncedLyrics()
                         }
 
@@ -809,6 +899,7 @@ fun Lyrics(
                             if (lyricsAppFont) baseLyricsTextStyle.copy(fontFamily = lyricsFontFamily)
                             else baseLyricsTextStyle
                         }
+                        val hasCredits = lyricsCredits.writers != null || lyricsCredits.provider != null
                         CompositionLocalProvider(LocalTextStyle provides lyricsTextStyle) {
                             KaraokeLyricsView(
                                 listState = accompanistListState,
@@ -830,6 +921,7 @@ fun Lyrics(
                                 textColor = colorPalette.text,
                                 useBlurEffect = PlayerPreferences.lyricsLineBlur,
                                 showTranslation = PlayerPreferences.lyricsShowTranslation,
+                                showPhonetic = PlayerPreferences.lyricsShowRomanization,
                                 anchor = if (PlayerPreferences.lyricsLocation == PlayerPreferences.LyricsLocation.Center) {
                                     LyricsAnchor.Fraction(0.46f)
                                 } else {
@@ -843,6 +935,19 @@ fun Lyrics(
                                 scrollChain = remember(PlayerPreferences.lyricsBouncyScroll) {
                                     if (PlayerPreferences.lyricsBouncyScroll) LyricsScrollChain() else null
                                 },
+                                footer = if (hasCredits) {
+                                    {
+                                        LyricsCreditsFooter(
+                                            credits = lyricsCredits,
+                                            textAlign = TextAlign.Start,
+                                            color = colorPalette.text.copy(alpha = 0.55f),
+                                            fontFamily = if (lyricsAppFont) lyricsFontFamily else null,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 12.dp, bottom = 8.dp)
+                                        )
+                                    }
+                                } else null,
                             )
                         }
                     }
@@ -889,27 +994,45 @@ fun Lyrics(
                 }
             } else {
                 if (!isFetchingOnline && (!shouldShowSynchronizedLyrics || lyrics?.synced?.isBlank() == true)) {
-                    BasicText(
-                        text = lyrics?.fixed.orEmpty(),
-                        style = TextStyle(
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            lineHeight = 28.sp,
-                            letterSpacing = (-0.5).sp,
-                            textAlign = when (PlayerPreferences.lyricsTextPosition) {
-                                PlayerPreferences.LyricsTextPosition.Left -> TextAlign.Start
-                                PlayerPreferences.LyricsTextPosition.Center -> TextAlign.Center
-                                PlayerPreferences.LyricsTextPosition.Right -> TextAlign.End
-                            },
-                            color = colorPalette.onOverlay,
-                            fontFamily = typography.m.fontFamily
-                        ),
+                    val plainBody = remember(lyrics?.fixed) {
+                        LyricsUtils.stripMetadataTags(lyrics?.fixed.orEmpty())
+                    }
+                    val plainAlign = when (PlayerPreferences.lyricsTextPosition) {
+                        PlayerPreferences.LyricsTextPosition.Left -> TextAlign.Start
+                        PlayerPreferences.LyricsTextPosition.Center -> TextAlign.Center
+                        PlayerPreferences.LyricsTextPosition.Right -> TextAlign.End
+                    }
+                    Column(
                         modifier = Modifier
                             .verticalFadingEdge()
                             .verticalScroll(rememberScrollState())
                             .fillMaxWidth()
                             .padding(vertical = containerMaxHeight * 0.3f, horizontal = 24.dp)
-                    )
+                    ) {
+                        BasicText(
+                            text = plainBody,
+                            style = TextStyle(
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                lineHeight = 28.sp,
+                                letterSpacing = (-0.5).sp,
+                                textAlign = plainAlign,
+                                color = colorPalette.onOverlay,
+                                fontFamily = typography.m.fontFamily
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (lyricsCredits.writers != null || lyricsCredits.provider != null) {
+                            Spacer(modifier = Modifier.height(24.dp))
+                            LyricsCreditsFooter(
+                                credits = lyricsCredits,
+                                textAlign = plainAlign,
+                                color = colorPalette.onOverlay.copy(alpha = 0.6f),
+                                fontFamily = typography.m.fontFamily,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1004,12 +1127,13 @@ fun Lyrics(
                                     onClick = {
                                         menuState.hide()
                                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        val stripped = LyricsUtils.stripMetadataTags(text.orEmpty())
                                         val plainText = if (showSynchronizedLyrics && text != null) {
-                                            text.lines().map { line ->
-                                                line.replace(Regex("""\[\d+:\d+(\.\d+)?\]"""), "").trim()
+                                            stripped.lines().map { line ->
+                                                line.replace(Regex("""\[\d+:\d+(\.\d+)?\]|<[^>]+>"""), "").trim()
                                             }.filter { it.isNotBlank() }.joinToString("\n")
                                         } else {
-                                            text.orEmpty()
+                                            stripped
                                         }
                                         clipboard.setPrimaryClip(ClipData.newPlainText("Lyrics", plainText))
                                         context.toast(context.getString(R.string.lyrics_copied))
@@ -1531,6 +1655,53 @@ fun MultiProviderSearchDialog(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LyricsCreditsFooter(
+    credits: app.vitune.android.lyrics.LyricsCredits,
+    textAlign: TextAlign,
+    color: Color,
+    fontFamily: androidx.compose.ui.text.font.FontFamily?,
+    modifier: Modifier = Modifier
+) {
+    val alignment = when (textAlign) {
+        TextAlign.Center -> Alignment.CenterHorizontally
+        TextAlign.End -> Alignment.End
+        else -> Alignment.Start
+    }
+    Column(
+        horizontalAlignment = alignment,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = modifier
+    ) {
+        credits.writers?.takeIf { it.isNotBlank() }?.let { writers ->
+            BasicText(
+                text = stringResource(R.string.lyrics_written_by, writers),
+                style = TextStyle(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = color,
+                    textAlign = textAlign,
+                    fontFamily = fontFamily
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        credits.provider?.takeIf { it.isNotBlank() }?.let { provider ->
+            BasicText(
+                text = stringResource(R.string.lyrics_provided_by, provider),
+                style = TextStyle(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = color.copy(alpha = (color.alpha * 0.85f).coerceIn(0f, 1f)),
+                    textAlign = textAlign,
+                    fontFamily = fontFamily
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
