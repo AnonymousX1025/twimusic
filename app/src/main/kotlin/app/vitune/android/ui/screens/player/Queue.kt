@@ -472,8 +472,8 @@ fun Queue(
                                         BaseMediaItemMenu(
                                             onDismiss = { menuState.hide() },
                                             mediaItem = it,
-                                            onEnqueue = if (isGuestLocked) null else { mediaItem -> binder.player.enqueue(mediaItem) },
-                                            onPlayNext = if (isGuestLocked) null else { mediaItem -> binder.player.addNext(mediaItem) }
+                                            onEnqueue = if (isGuestLocked) null else { { binder.player.enqueue(it) } },
+                                            onPlayNext = if (isGuestLocked) null else { { binder.player.addNext(it) } }
                                         )
                                     }
                                 },

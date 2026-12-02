@@ -80,7 +80,7 @@ fun ArtistOverview(
 
     val scrollState = rememberScrollState()
 
-    val contentBody: @Composable () -> Unit = {
+    val contentBody: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier

@@ -206,6 +206,7 @@ private fun SquigglySeekBarBody(
     showDuration: Boolean,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) = Column {
     var localPosition by remember(position) { mutableFloatStateOf(position.toFloat()) }
 
@@ -219,6 +220,7 @@ private fun SquigglySeekBarBody(
             PlayerScrubState.isScrubbing = false
             onSeek(localPosition.toLong())
         },
+        enabled = enabled,
         valueRange = 0f..duration.toFloat().coerceAtLeast(1f),
         activeColor = color,
         inactiveColor = backgroundColor.copy(alpha = 0.35f),
@@ -243,6 +245,7 @@ private fun TaperedWaveSeekBarBody(
     showDuration: Boolean,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) = Column {
     var localPosition by remember(position) { mutableFloatStateOf(position.toFloat()) }
 
@@ -256,6 +259,7 @@ private fun TaperedWaveSeekBarBody(
             PlayerScrubState.isScrubbing = false
             onSeek(localPosition.toLong())
         },
+        enabled = enabled,
         valueRange = 0f..duration.toFloat().coerceAtLeast(1f),
         activeColor = color,
         inactiveColor = backgroundColor.copy(alpha = 0.35f),
