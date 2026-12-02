@@ -235,7 +235,30 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
         modifier: Modifier = Modifier,
         content: @Composable BoxWithConstraintsScope.() -> Unit
     ) = with(AppearancePreferences) {
-        val sampleBitmap = vm.binder.collectProvidedBitmapAsState()
+        val binder = vm.binder
+        var hasActiveMedia by remember(binder) {
+            mutableStateOf(binder?.player?.currentMediaItem != null)
+        }
+        DisposableEffect(binder) {
+            val player = binder?.player
+            hasActiveMedia = player?.currentMediaItem != null
+            if (player == null) return@DisposableEffect onDispose {}
+            val listener = object : Player.Listener {
+                override fun onMediaItemTransition(
+                    mediaItem: androidx.media3.common.MediaItem?,
+                    reason: Int
+                ) {
+                    hasActiveMedia = mediaItem != null
+                }
+
+                override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                    hasActiveMedia = player.currentMediaItem != null
+                }
+            }
+            player.addListener(listener)
+            onDispose { player.removeListener(listener) }
+        }
+        val sampleBitmap = binder.collectProvidedBitmapAsState()
         val appearance = appearance(
             source = colorSource,
             mode = colorMode,
@@ -246,7 +269,9 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
             applyFontPadding = applyFontPadding,
             thumbnailRoundness = thumbnailRoundness.dp,
             monochrome = app.vitune.android.preferences.DataPreferences.incognitoMode &&
-                app.vitune.android.preferences.DataPreferences.incognitoMonochromePalette
+                app.vitune.android.preferences.DataPreferences.incognitoMonochromePalette &&
+                !app.vitune.android.preferences.DataPreferences.incognitoAutoActivated &&
+                !hasActiveMedia
         )
 
         SystemBarAppearance(palette = appearance.colorPalette)

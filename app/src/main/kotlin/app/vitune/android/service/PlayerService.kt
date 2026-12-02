@@ -664,7 +664,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         ServiceNotifications.autoSkip.sendNotification(this) {
             this
-                .setSmallIcon(R.drawable.app_icon)
+                .setSmallIcon(AppearancePreferences.appLogo.monochromeIconDrawableRes)
                 .setCategory(NotificationCompat.CATEGORY_ERROR)
                 .setOnlyAlertOnce(false)
                 .setContentIntent(activityPendingIntent<MainActivity>())
@@ -1155,7 +1155,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .setSmallIcon(
-                    player.playerError?.let { R.drawable.alert_circle } ?: R.drawable.app_icon
+                    player.playerError?.let { R.drawable.alert_circle } ?: AppearancePreferences.appLogo.monochromeIconDrawableRes
                 )
                 .setOngoing(false)
                 .setContentIntent(
@@ -1347,7 +1347,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                         .setAutoCancel(true)
                         .setOnlyAlertOnce(true)
                         .setShowWhen(true)
-                        .setSmallIcon(R.drawable.app_icon)
+                        .setSmallIcon(AppearancePreferences.appLogo.monochromeIconDrawableRes)
                 }
 
                 handler.post {

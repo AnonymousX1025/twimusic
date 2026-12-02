@@ -86,7 +86,10 @@ fun DatabaseSettings() = with(DataPreferences) {
                 title = stringResource(R.string.incognito_mode),
                 text = stringResource(R.string.incognito_mode_description),
                 isChecked = incognitoMode,
-                onCheckedChange = { incognitoMode = it }
+                onCheckedChange = {
+                    incognitoAutoActivated = false
+                    incognitoMode = it
+                }
             )
 
             SwitchSettingsEntry(

@@ -268,6 +268,14 @@ fun SettingsSearchScreen(
                 trailingContent = { Switch(isChecked = PlayerPreferences.pauseCanvasWithSong) }
             ),
             SearchSettingEntry(
+                title = "Cover morph transitions",
+                description = "Morph album artwork between player, canvas, and lyrics; turn off for simple fades on low-end devices",
+                categoryName = "Player",
+                tabIndex = 1,
+                onInteract = { PlayerPreferences.coverMorphTransitions = !PlayerPreferences.coverMorphTransitions },
+                trailingContent = { Switch(isChecked = PlayerPreferences.coverMorphTransitions) }
+            ),
+            SearchSettingEntry(
                 title = "Hide status bar on canvas",
                 description = "Hide system status bar in player when canvas video is active",
                 categoryName = "Player",
@@ -709,12 +717,17 @@ fun SettingsSearchScreen(
     }
 
     val decorationBox: @Composable (@Composable () -> Unit) -> Unit = { innerTextField ->
-        Box {
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.CenterEnd
+        ) {
             AnimatedVisibility(
                 visible = textFieldValue.text.isEmpty(),
                 enter = fadeIn(tween(300)),
                 exit = fadeOut(tween(300)),
-                modifier = Modifier.align(Alignment.CenterEnd)
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 6.dp)
             ) {
                 BasicText(
                     text = stringResource(R.string.search_settings),
@@ -754,7 +767,9 @@ fun SettingsSearchScreen(
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             cursorBrush = SolidColor(colorPalette.text),
                             decorationBox = decorationBox,
-                            modifier = Modifier.focusRequester(focusRequester)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester)
                         )
                     },
                     actionsContent = {

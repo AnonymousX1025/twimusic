@@ -73,12 +73,23 @@ import app.vitune.core.ui.LocalAppearance
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 
+object SettingsNavigation {
+    var pendingTabIndex: Int? = null
+}
+
 @Route
 @Composable
 fun SettingsScreen() {
     val saveableStateHolder = rememberSaveableStateHolder()
     val [tabIndex, onTabChanged] = rememberSaveable { mutableIntStateOf(0) }
     var isSearchPageOpen by rememberSaveable { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        SettingsNavigation.pendingTabIndex?.let { targetTab ->
+            SettingsNavigation.pendingTabIndex = null
+            onTabChanged(targetTab)
+        }
+    }
 
     PersistMapCleanup("settings/")
 

@@ -1687,6 +1687,7 @@ class ListenTogetherManager(
         if (ListenTogetherPreferences.incognitoInRoom &&
             !app.vitune.android.preferences.DataPreferences.incognitoMode
         ) {
+            app.vitune.android.preferences.DataPreferences.incognitoAutoActivated = true
             app.vitune.android.preferences.DataPreferences.incognitoMode = true
             incognitoEnabledByRoom = true
         }
@@ -1718,6 +1719,7 @@ class ListenTogetherManager(
         _isInRoom.value = false
         if (incognitoEnabledByRoom) {
             incognitoEnabledByRoom = false
+            app.vitune.android.preferences.DataPreferences.incognitoAutoActivated = false
             app.vitune.android.preferences.DataPreferences.incognitoMode = false
         }
         _role.value = ListenTogetherRoomRole.NONE
