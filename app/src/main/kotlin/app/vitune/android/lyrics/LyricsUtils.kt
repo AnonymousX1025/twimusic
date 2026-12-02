@@ -986,21 +986,27 @@ object LyricsUtils {
     } */
 
     suspend fun romanizeJapanese(text: String): String = withContext(Dispatchers.Default) {
-        val tokens = kuromojiTokenizer.tokenize(text)
-        val romanizedTokens = tokens.mapIndexed { index, token ->
-            val currentReading = if (token.reading.isNullOrEmpty() || token.reading == "*") {
-                token.surface
-            } else {
-                token.reading
+        try {
+            val tokens = kuromojiTokenizer.tokenize(text)
+            val romanizedTokens = tokens.mapIndexed { index, token ->
+                val currentReading = if (token.reading.isNullOrEmpty() || token.reading == "*") {
+                    token.surface
+                } else {
+                    token.reading
+                }
+                val nextTokenReading = if (index + 1 < tokens.size) {
+                    tokens[index + 1].reading?.takeIf { it.isNotEmpty() && it != "*" } ?: tokens[index + 1].surface
+                } else {
+                    null
+                }
+                katakanaToRomaji(currentReading, nextTokenReading)
             }
-            val nextTokenReading = if (index + 1 < tokens.size) {
-                tokens[index + 1].reading?.takeIf { it.isNotEmpty() && it != "*" } ?: tokens[index + 1].surface
-            } else {
-                null
-            }
-            katakanaToRomaji(currentReading, nextTokenReading)
+            romanizedTokens.joinToString(" ")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            ""
         }
-        romanizedTokens.joinToString(" ")
     }
 
     fun katakanaToRomaji(katakana: String?, nextKatakana: String? = null): String {

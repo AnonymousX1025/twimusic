@@ -547,11 +547,16 @@ fun Lyrics(
         val showRomanizationPref = PlayerPreferences.lyricsShowRomanization
         LaunchedEffect(parsedEntries, showRomanizationPref, showTranslationPref, autoTranslatePref) {
             if (parsedEntries.isEmpty()) return@LaunchedEffect
-            if (showRomanizationPref && LyricsUtils.applyRomanization(parsedEntries)) {
-                metadataRevision++
-            }
-            if (showTranslationPref && autoTranslatePref && LyricsUtils.autoTranslateLyrics(parsedEntries)) {
-                metadataRevision++
+            try {
+                if (showRomanizationPref && LyricsUtils.applyRomanization(parsedEntries)) {
+                    metadataRevision++
+                }
+                if (showTranslationPref && autoTranslatePref && LyricsUtils.autoTranslateLyrics(parsedEntries)) {
+                    metadataRevision++
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
             }
         }
 

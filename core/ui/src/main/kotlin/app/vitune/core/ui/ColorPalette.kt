@@ -277,6 +277,51 @@ private fun monochromeColorPalette(isDark: Boolean, darkness: Darkness): ColorPa
         isDark = false
     )
 
+private val monochromeBitmapCache = LruCache<Int, Boolean>(24)
+
+private fun isMonochromeBitmap(bitmap: Bitmap): Boolean {
+    if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return false
+    val key = bitmap.hashCode()
+    monochromeBitmapCache.get(key)?.let { return it }
+
+    val size = 32
+    val scaled = if (bitmap.width > size || bitmap.height > size) {
+        Bitmap.createScaledBitmap(bitmap, size, size, false)
+    } else {
+        bitmap
+    }
+    return try {
+        val w = scaled.width
+        val h = scaled.height
+        val pixels = IntArray(w * h)
+        scaled.getPixels(pixels, 0, w, 0, 0, w, h)
+        var coloredPixels = 0
+        var visiblePixels = 0
+        for (pixel in pixels) {
+            val a = (pixel ushr 24) and 0xff
+            if (a < 32) continue
+            visiblePixels++
+            val r = (pixel ushr 16) and 0xff
+            val g = (pixel ushr 8) and 0xff
+            val b = pixel and 0xff
+            val maxChannel = maxOf(r, g, b)
+            val minChannel = minOf(r, g, b)
+            if (maxChannel - minChannel > 20) {
+                coloredPixels++
+            }
+        }
+        val isMono = visiblePixels > 0 && (coloredPixels.toFloat() / visiblePixels.toFloat()) < 0.03f
+        monochromeBitmapCache.put(key, isMono)
+        isMono
+    } catch (_: Throwable) {
+        false
+    } finally {
+        if (scaled != bitmap) {
+            scaled.recycle()
+        }
+    }
+}
+
 fun colorPaletteOf(
     source: ColorSource,
     darkness: Darkness,
@@ -285,7 +330,9 @@ fun colorPaletteOf(
     sampleBitmap: Bitmap?,
     monochrome: Boolean = false
 ): ColorPalette {
-    if (monochrome) return monochromeColorPalette(isDark = isDark, darkness = darkness)
+    if (monochrome || (source == ColorSource.Dynamic && sampleBitmap != null && isMonochromeBitmap(sampleBitmap))) {
+        return monochromeColorPalette(isDark = isDark, darkness = darkness)
+    }
 
     val accentColor = accentColorOf(
         source = source,
