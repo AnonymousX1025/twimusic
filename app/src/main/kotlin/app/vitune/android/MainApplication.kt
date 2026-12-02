@@ -244,7 +244,9 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
             materialAccentColor = Color(monet.getAccentColor(this@MainActivity)),
             sampleBitmap = sampleBitmap,
             applyFontPadding = applyFontPadding,
-            thumbnailRoundness = thumbnailRoundness.dp
+            thumbnailRoundness = thumbnailRoundness.dp,
+            monochrome = app.vitune.android.preferences.DataPreferences.incognitoMode &&
+                app.vitune.android.preferences.DataPreferences.incognitoMonochromePalette
         )
 
         SystemBarAppearance(palette = appearance.colorPalette)

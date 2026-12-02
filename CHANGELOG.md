@@ -5,9 +5,13 @@ All notable releases of **TwiMusic** are documented in this file.
 ## [Unreleased]
 
 ### Added
-- **Incognito Mode & Quick Toggle**: Added an Incognito mode option and a Navigation Rail quick-toggle setting under **Settings → Database** that disables search history, YouTube Music playback reporting, and local database history/playtime persistence.
+- **Incognito Mode & Quick Toggle**:
+  - Added an Incognito mode option and a Navigation Rail quick-toggle setting under **Settings → Database** that disables search history, YouTube Music playback reporting, and local database history/playtime persistence.
+  - Always displays the Navigation Rail quick toggle while Incognito mode is active (hiding again when tapped to disable if the persistent toggle is off).
+  - Automatically disables Discord Rich Presence and switches the app color palette to monochrome while Incognito mode is active, with toggles for both under **Settings → Database**.
+  - Added an **Enable incognito in room** option (enabled by default) in **Listen Together** settings.
 - **Lyrics Translation, Romanization & Credits**:
-  - Restored and enabled translated (`{tr:...}`, `x-translation`, `LyricsPlus`, and Google Translate auto-translation) and transliterated/romanized (`{roman:...}`, `x-roman`, Japanese/Korean/Chinese/Cyrillic/Hindi/Punjabi) lyrics across Accompanist and Classic modes.
+  - Restored and enabled translated (`{tr:...}`, `x-translation`, `LyricsPlus`, and Google Translate auto-translation) and transliterated/romanized (`{roman:...}`, `x-roman`, Japanese/Korean/Chinese/Cyrillic/Hindi/Punjabi) lyrics across Accompanist and Classic modes, placing whole-line romanization directly below the main lyrics with softened contrast.
   - Added lyrics writer and provider credits footer at the bottom of the lyrics view (Metrolist style).
 - **Pull-to-Refresh**: Added pull-down-to-refresh across refreshable screens (`Home`, `Discover`, `Artist`, `Album`, `Playlist`, `Moods`, `New Releases`, `Piped Playlists`, and `Search Results`), using Material 3 Expressive `LoadingIndicator` in Expressive mode and standard Material 3 `Indicator` in Classic mode.
 

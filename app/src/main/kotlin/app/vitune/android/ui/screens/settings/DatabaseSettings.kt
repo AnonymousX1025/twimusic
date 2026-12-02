@@ -97,6 +97,20 @@ fun DatabaseSettings() = with(DataPreferences) {
             )
 
             SwitchSettingsEntry(
+                title = stringResource(R.string.incognito_disable_rpc),
+                text = stringResource(R.string.incognito_disable_rpc_description),
+                isChecked = incognitoDisableRpc,
+                onCheckedChange = { incognitoDisableRpc = it }
+            )
+
+            SwitchSettingsEntry(
+                title = stringResource(R.string.incognito_monochrome_palette),
+                text = stringResource(R.string.incognito_monochrome_palette_description),
+                isChecked = incognitoMonochromePalette,
+                onCheckedChange = { incognitoMonochromePalette = it }
+            )
+
+            SwitchSettingsEntry(
                 title = stringResource(R.string.pause_playback_history),
                 text = stringResource(R.string.pause_playback_history_description),
                 isChecked = pauseHistory,

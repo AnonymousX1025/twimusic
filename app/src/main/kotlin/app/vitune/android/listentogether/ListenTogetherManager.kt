@@ -272,6 +272,7 @@ class ListenTogetherManager(
     private var awaitingRoomResponse = false
     private var requestedRoomCode: String? = null
     private var sessionToken: String? = ListenTogetherPreferences.sessionToken.ifBlank { null }
+    private var incognitoEnabledByRoom = false
 
     private var pingSequence = 0L
     private var lastPongSequence = 0L
@@ -1683,6 +1684,12 @@ class ListenTogetherManager(
         _roomRequestPending.value = false
         _failedRoomTrack.value = null
         reconnectAttempts = 0
+        if (ListenTogetherPreferences.incognitoInRoom &&
+            !app.vitune.android.preferences.DataPreferences.incognitoMode
+        ) {
+            app.vitune.android.preferences.DataPreferences.incognitoMode = true
+            incognitoEnabledByRoom = true
+        }
         startObservers()
     }
 
@@ -1709,6 +1716,10 @@ class ListenTogetherManager(
         observerJob = null
         clearRoomRequest()
         _isInRoom.value = false
+        if (incognitoEnabledByRoom) {
+            incognitoEnabledByRoom = false
+            app.vitune.android.preferences.DataPreferences.incognitoMode = false
+        }
         _role.value = ListenTogetherRoomRole.NONE
         _roomState.value = null
         _userId.value = null

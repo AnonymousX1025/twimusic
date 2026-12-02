@@ -659,4 +659,10 @@
     <string name="lyrics_auto_translate_description">Automatically translate synced lyrics into your device language when translation is missing</string>
     <string name="lyrics_written_by">Written by %1$s</string>
     <string name="lyrics_provided_by">Lyrics provided by %1$s</string>
+    <string name="incognito_disable_rpc">Disable Discord RPC in incognito</string>
+    <string name="incognito_disable_rpc_description">Hide Discord Rich Presence activity while Incognito mode is active</string>
+    <string name="incognito_monochrome_palette">Monochrome palette in incognito</string>
+    <string name="incognito_monochrome_palette_description">Switch the app color palette to monochrome while Incognito mode is active</string>
+    <string name="lt_incognito_in_room">Enable incognito in room</string>
+    <string name="lt_incognito_in_room_description">Automatically turn on Incognito mode while connected to a Listen Together room</string>
 </resources>

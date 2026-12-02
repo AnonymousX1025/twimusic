@@ -252,13 +252,41 @@ fun ColorPalette.amoled() = if (isDark) {
     )
 } else this
 
+private fun monochromeColorPalette(isDark: Boolean, darkness: Darkness): ColorPalette =
+    if (isDark) ColorPalette(
+        background0 = if (darkness == Darkness.Normal) Color(0xff101010) else Color.Black,
+        background1 = if (darkness == Darkness.Normal) Color(0xff181818) else Color.Black,
+        background2 = if (darkness == Darkness.Normal) Color(0xff242424) else Color.Black,
+        text = Color(0xfff4f4f4),
+        textSecondary = Color(0xffb0b0b0),
+        textDisabled = Color(0xff6e6e6e),
+        accent = if (darkness == Darkness.AMOLED) Color(0xffc8c8c8) else Color(0xffd8d8d8),
+        onAccent = Color(0xff141414),
+        isDefault = false,
+        isDark = true
+    ) else ColorPalette(
+        background0 = Color(0xfffafafa),
+        background1 = Color(0xfff0f0f0),
+        background2 = Color(0xffe2e2e2),
+        text = Color(0xff141414),
+        textSecondary = Color(0xff5a5a5a),
+        textDisabled = Color(0xff9e9e9e),
+        accent = Color(0xff303030),
+        onAccent = Color.White,
+        isDefault = false,
+        isDark = false
+    )
+
 fun colorPaletteOf(
     source: ColorSource,
     darkness: Darkness,
     isDark: Boolean,
     materialAccentColor: Color?,
-    sampleBitmap: Bitmap?
+    sampleBitmap: Bitmap?,
+    monochrome: Boolean = false
 ): ColorPalette {
+    if (monochrome) return monochromeColorPalette(isDark = isDark, darkness = darkness)
+
     val accentColor = accentColorOf(
         source = source,
         isDark = isDark,

@@ -19,6 +19,8 @@ object DataPreferences : GlobalPreferencesHolder() {
     var pauseSearchHistory by boolean(false)
     var incognitoMode by boolean(false)
     var showIncognitoQuickToggle by boolean(false)
+    var incognitoDisableRpc by boolean(true)
+    var incognitoMonochromePalette by boolean(true)
     val topListLengthProperty = int(50)
     var topListLength by topListLengthProperty
     val topListPeriodProperty = enum(TopListPeriod.AllTime)

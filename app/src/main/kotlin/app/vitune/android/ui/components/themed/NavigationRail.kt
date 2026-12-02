@@ -296,7 +296,9 @@ inline fun NavigationRail(
                     )
                 }
 
-                if (app.vitune.android.preferences.DataPreferences.showIncognitoQuickToggle) {
+                if (app.vitune.android.preferences.DataPreferences.showIncognitoQuickToggle ||
+                    app.vitune.android.preferences.DataPreferences.incognitoMode
+                ) {
                     Image(
                         painter = painterResource(R.drawable.ms_incognito),
                         contentDescription = stringResource(R.string.incognito_mode),

@@ -262,6 +262,18 @@ internal fun PreparedLineText(
                     }
                 )
             }
+            prepared.phonetic?.let { layout ->
+                LyricsReveal(showPhonetic, keepContent = true) {
+                    Canvas(
+                        Modifier.size(
+                            with(density) { layout.size.width.toDp() },
+                            with(density) { layout.size.height.toDp() },
+                        )
+                    ) {
+                        drawText(layout, paints.phoneticColor)
+                    }
+                }
+            }
             prepared.translation?.let { layout ->
                 LyricsReveal(showTranslation, keepContent = true) {
                     Canvas(
@@ -274,18 +286,6 @@ internal fun PreparedLineText(
                             layout,
                             activeColor.copy(alpha = activeColor.alpha * FocusedRowUnlitAlpha),
                         )
-                    }
-                }
-            }
-            prepared.phonetic?.let { layout ->
-                LyricsReveal(showPhonetic, keepContent = true) {
-                    Canvas(
-                        Modifier.size(
-                            with(density) { layout.size.width.toDp() },
-                            with(density) { layout.size.height.toDp() },
-                        )
-                    ) {
-                        drawText(layout, paints.phoneticColor)
                     }
                 }
             }
