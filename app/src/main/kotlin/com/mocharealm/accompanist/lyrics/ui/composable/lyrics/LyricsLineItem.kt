@@ -35,12 +35,12 @@ private const val MAX_BLUR_DP = 6f
 private val blurEffectCache = java.util.concurrent.ConcurrentHashMap<Int, BlurEffect>()
 
 private fun cachedBlurEffect(radiusPx: Float): BlurEffect? {
-    // Quantize blur radius to 1.5px buckets and reuse BlurEffect instances so Exynos/Mali GPUs
-    // don't rebuild Skia RenderNode blur shaders on every animation frame.
-    val bucket = (radiusPx / 1.5f).let { kotlin.math.round(it).toInt() }
+    // Quantize blur radius to 3px buckets and reuse BlurEffect instances so mobile GPUs
+    // don't rebuild Skia RenderNode blur passes on every animation frame.
+    val bucket = (radiusPx / 3f).let { kotlin.math.round(it).toInt() }
     if (bucket <= 0) return null
     return blurEffectCache.getOrPut(bucket) {
-        val quantized = bucket * 1.5f
+        val quantized = bucket * 3f
         BlurEffect(quantized, quantized, TileMode.Decal)
     }
 }
@@ -104,7 +104,8 @@ fun LyricsLineItem(
                 // always before Android 12, which has no RenderEffect) the text tiles are drawn
                 // pre-blurred, see LegacyLyricsBlur.kt, so no effect is set on the layer.
                 renderEffect =
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    if (alpha > 0.01f &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                         !PlayerPreferences.lyricsOptimizedAndroid12
                     ) {
                         val radius = blurPx()

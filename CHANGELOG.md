@@ -14,8 +14,8 @@ All notable releases of **TwiMusic** are documented in this file.
 ### Fixed
 - **Lyrics**:
   - Fixed lyrics getting stuck on a deactivated first line when toggling the lyrics overlay rapidly.
-  - Fixed active lyrics drifting progressively upward during overlapping active and background vocal lines by preserving the active follow anchor across post-scroll height collapses.
-  - Reduced Exynos GPU frame drops in non-optimized live blur mode by quantizing and caching `BlurEffect` buckets and tightening offscreen layer outsets.
+  - Fixed active lyrics drifting progressively upward during overlapping active and background vocal lines by returning `0f` settled height for hidden top-level accompaniment lines and preserving the active follow anchor across post-scroll height collapses.
+  - Reduced GPU/CPU frame drops on Exynos, Mali, Adreno, and MediaTek hardware by quantizing live `BlurEffect` and `LyricsReveal` blur steps, widening legacy pre-blur tile buckets, skipping blur on transparent lines, and fast-pathing cached text rasters.
 - **MIUI Android 10**: Disabled OS Force Dark override so the Play/Pause button label stays crisp and dark against bright accent buttons instead of turning white or blending into the button background.
 - **Bleed Canvas Style**: Matched Bleed's canvas requirements to Wide/Fullscreen so square animated artwork plays inside the square cover box when "Canvas style for covers without canvas" is disabled.
 - **Listen Together**:

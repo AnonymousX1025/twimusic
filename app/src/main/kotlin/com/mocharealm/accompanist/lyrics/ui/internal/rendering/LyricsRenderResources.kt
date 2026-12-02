@@ -50,11 +50,16 @@ internal class LyricsRenderResources(
         }
     }
 
-    suspend fun prepareRaster(line: PreparedLine): PreparedLineRaster = rasterMutex.withLock {
-        val cached = cacheLock.withLock {
+    suspend fun prepareRaster(line: PreparedLine): PreparedLineRaster {
+        val fastHit = cacheLock.withLock {
             rasters.getValue(line).value?.also { touch(line) }
         }
-        if (cached != null) return@withLock traceLyrics("Lyrics.rasterLineCacheHit") { cached }
+        if (fastHit != null) return traceLyrics("Lyrics.rasterLineCacheHit") { fastHit }
+        return rasterMutex.withLock {
+            val cached = cacheLock.withLock {
+                rasters.getValue(line).value?.also { touch(line) }
+            }
+            if (cached != null) return@withLock traceLyrics("Lyrics.rasterLineCacheHit") { cached }
         val raster = withContext(Dispatchers.Default) {
             rasterizationLock.withLock {
                 traceLyrics("Lyrics.rasterizeLine") {
@@ -62,8 +67,9 @@ internal class LyricsRenderResources(
                 }
             }
         }
-        cacheLock.withLock {
-            rasters.getValue(line).value?.also { touch(line) } ?: raster.also { store(line, it) }
+            cacheLock.withLock {
+                rasters.getValue(line).value?.also { touch(line) } ?: raster.also { store(line, it) }
+            }
         }
     }
 
