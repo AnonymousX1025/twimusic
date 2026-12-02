@@ -4,7 +4,7 @@ All notable releases of **TwiMusic** are documented in this file.
 
 ## [Unreleased]
 
-## [1.3.6.2] - 2026-12-02
+## [1.3.6.5] - 2026-12-02
 
 ### Added
 - **Incognito Mode & Quick Toggle**:
