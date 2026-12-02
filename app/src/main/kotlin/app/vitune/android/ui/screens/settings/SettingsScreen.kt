@@ -124,7 +124,10 @@ fun SettingsScreen() {
                                 4 -> DatabaseSettings()
                                 5 -> SyncSettings()
                                 6 -> OtherSettings()
-                                7 -> app.vitune.android.ui.screens.listentogether.ListenTogetherScreen(onBack = pop)
+                                7 -> app.vitune.android.ui.screens.listentogether.ListenTogetherScreen(
+                                    onBack = pop,
+                                    showBackButton = false
+                                )
                                 8 -> RichPresenceSettings()
                                 9 -> About()
                             }
