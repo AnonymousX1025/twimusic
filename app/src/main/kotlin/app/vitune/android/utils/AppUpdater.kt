@@ -22,9 +22,11 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.content.FileProvider
 import app.vitune.android.BuildConfig
+import app.vitune.core.data.utils.Version
 import app.vitune.core.data.utils.version
 import app.vitune.providers.github.GitHub
 import app.vitune.providers.github.models.Release
+import app.vitune.providers.github.requests.latestRelease
 import app.vitune.providers.github.requests.releases
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -40,7 +42,7 @@ object AppUpdater {
     const val REPO_NAME = "twimusic"
 
     private fun Release.isValidNewerUpdate(
-        currentVersion: app.vitune.android.utils.Version,
+        currentVersion: Version,
         contentType: String
     ): Boolean =
         !draft &&
@@ -60,8 +62,7 @@ object AppUpdater {
         contentType: String = "application/vnd.android.package-archive"
     ): Result<Release?> = withContext(Dispatchers.IO) {
         val currentVersion = currentVersionName.version
-        val directLatest = app.vitune.providers.github.requests
-            .run { GitHub.latestRelease(owner = repoOwner, repo = repoName) }
+        val directLatest = GitHub.latestRelease(owner = repoOwner, repo = repoName)
             ?.getOrNull()
             ?.takeIf { it.isValidNewerUpdate(currentVersion, contentType) }
         if (directLatest != null) return@withContext Result.success(directLatest)

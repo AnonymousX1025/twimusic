@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import app.vitune.android.LocalPlayerAwareWindowInsets
 import app.vitune.android.R
 import app.vitune.android.preferences.AppearancePreferences
+import app.vitune.android.preferences.LyricsPreferences
 import app.vitune.android.preferences.PlayerPreferences
 import app.vitune.android.ui.components.themed.FloatingActionsContainerWithScrollToTop
 import app.vitune.android.ui.components.themed.Header
