@@ -677,4 +677,8 @@
     <string name="lyrics_preload_at_75_description">Wait until 3/4ths of the current song has finished before preloading the next song\'s lyrics</string>
     <string name="lyrics_preload_wifi_only">Preload lyrics on Wi-Fi only</string>
     <string name="lyrics_preload_wifi_only_description">Only preload upcoming queue lyrics when connected to Wi-Fi</string>
+    <string name="pre_cache_artwork">Save cover art when caching</string>
+    <string name="pre_cache_artwork_description">Download and cache song cover art when pre-caching or downloading songs</string>
+    <string name="pre_cache_lyrics">Save lyrics when caching</string>
+    <string name="pre_cache_lyrics_description">Fetch and save song lyrics offline when pre-caching or downloading songs</string>
 </resources>

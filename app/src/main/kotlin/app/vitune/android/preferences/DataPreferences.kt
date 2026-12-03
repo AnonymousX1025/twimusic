@@ -32,6 +32,8 @@ object DataPreferences : GlobalPreferencesHolder() {
     var cachedQuickPicks by json(Innertube.RelatedPage())
     var autoSyncPlaylists by boolean(true)
     var searchBackToHome by boolean(true)
+    var preCacheArtwork by boolean(true)
+    var preCacheLyrics by boolean(true)
 
     enum class TopListPeriod(
         val displayName: @Composable () -> String,
