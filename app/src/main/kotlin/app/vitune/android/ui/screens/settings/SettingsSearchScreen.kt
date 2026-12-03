@@ -372,6 +372,22 @@ fun SettingsSearchScreen(
                 trailingContent = { Switch(isChecked = PlayerPreferences.volumeNormalization) }
             ),
             SearchSettingEntry(
+                title = "Crossfade",
+                description = "Smoothly fade out the current song while fading in the next song in queue",
+                categoryName = "Player",
+                tabIndex = 1,
+                onInteract = { PlayerPreferences.crossfadeEnabled = !PlayerPreferences.crossfadeEnabled },
+                trailingContent = { Switch(isChecked = PlayerPreferences.crossfadeEnabled) }
+            ),
+            SearchSettingEntry(
+                title = "Gapless same-album playback",
+                description = "Skip crossfade between consecutive tracks from the same album",
+                categoryName = "Player",
+                tabIndex = 1,
+                onInteract = { PlayerPreferences.crossfadeGapless = !PlayerPreferences.crossfadeGapless },
+                trailingContent = { Switch(isChecked = PlayerPreferences.crossfadeGapless) }
+            ),
+            SearchSettingEntry(
                 title = "Bass Boost",
                 description = "Amplify lower audio frequencies for deeper bass",
                 categoryName = "Player",
@@ -498,6 +514,29 @@ fun SettingsSearchScreen(
                 tabIndex = 2,
                 onInteract = { PlayerPreferences.isShowingSynchronizedLyrics = !PlayerPreferences.isShowingSynchronizedLyrics },
                 trailingContent = { Switch(isChecked = PlayerPreferences.isShowingSynchronizedLyrics) }
+            ),
+            SearchSettingEntry(
+                title = "Preload upcoming lyrics",
+                description = "Number of upcoming songs in the queue to preload lyrics for",
+                categoryName = "Lyrics",
+                tabIndex = 2,
+                onInteract = {
+                    LyricsPreferences.lyricsPreloadCount = (LyricsPreferences.lyricsPreloadCount + 1) % 11
+                },
+                trailingContent = {
+                    BasicText(
+                        text = if (LyricsPreferences.lyricsPreloadCount == 0) "Off" else LyricsPreferences.lyricsPreloadCount.toString(),
+                        style = typography.xs.semiBold.copy(color = colorPalette.accent)
+                    )
+                }
+            ),
+            SearchSettingEntry(
+                title = "Preload lyrics on Wi-Fi only",
+                description = "Only preload upcoming queue lyrics when connected to Wi-Fi",
+                categoryName = "Lyrics",
+                tabIndex = 2,
+                onInteract = { LyricsPreferences.lyricsPreloadWifiOnly = !LyricsPreferences.lyricsPreloadWifiOnly },
+                trailingContent = { Switch(isChecked = LyricsPreferences.lyricsPreloadWifiOnly) }
             ),
             SearchSettingEntry(
                 title = "Lyrics Text Alignment",

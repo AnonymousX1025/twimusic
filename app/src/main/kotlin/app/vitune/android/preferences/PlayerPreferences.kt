@@ -36,6 +36,12 @@ object PlayerPreferences : GlobalPreferencesHolder() {
     var persistentQueue by boolean(true)
     var stopWhenClosed by boolean(false)
     var stopOnMinimumVolume by boolean(true)
+    val crossfadeEnabledProperty = boolean(false)
+    var crossfadeEnabled by crossfadeEnabledProperty
+    val crossfadeDurationProperty = float(5.0f)
+    var crossfadeDuration by crossfadeDurationProperty
+    val crossfadeGaplessProperty = boolean(true)
+    var crossfadeGapless by crossfadeGaplessProperty
 
     var isShowingLyrics by boolean(false)
     var isShowingSynchronizedLyrics by boolean(true)
