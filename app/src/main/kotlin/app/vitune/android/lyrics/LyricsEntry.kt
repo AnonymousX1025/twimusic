@@ -25,6 +25,7 @@ data class LyricsEntry(
     val text: String,
     val words: List<WordTimestamp>? = null,
     val romanizedTextFlow: MutableStateFlow<String?> = MutableStateFlow(null),
+    val wordRomanizationsFlow: MutableStateFlow<List<String?>?> = MutableStateFlow(null),
     val translatedTextFlow: MutableStateFlow<String?> = MutableStateFlow(null),
     val agent: String? = null,
     val isBackground: Boolean = false
@@ -57,6 +58,8 @@ fun List<LyricsEntry>.toSyncedLyrics(title: String = ""): SyncedLyrics {
 
         val trans = entry.translatedTextFlow.value?.takeIf { it.isNotBlank() }
         val phonetic = entry.romanizedTextFlow.value?.takeIf { it.isNotBlank() }
+        val wordPhonetics = entry.wordRomanizationsFlow.value
+            ?.takeIf { it.size == entry.words?.size }
 
         if (entry.words.isNullOrEmpty()) {
             lines.add(
@@ -69,8 +72,9 @@ fun List<LyricsEntry>.toSyncedLyrics(title: String = ""): SyncedLyrics {
                 )
             )
         } else {
-            val syllables = entry.words.map { word ->
+            val syllables = entry.words.mapIndexed { index, word ->
                 val wordStart = (word.startTime * 1000).toInt()
+                val wordPhonetic = wordPhonetics?.getOrNull(index)?.takeIf { it.isNotBlank() }
                 KaraokeSyllable(
                     content = word.text + if (word.hasTrailingSpace) " " else "",
                     start = wordStart,
@@ -78,7 +82,14 @@ fun List<LyricsEntry>.toSyncedLyrics(title: String = ""): SyncedLyrics {
                     // sections, e.g. "We Don't Talk About Bruno"). KaraokeSyllable requires
                     // end >= start and crashed the whole screen, so clamp bad timings.
                     end = maxOf(wordStart, (word.endTime * 1000).toInt()),
+                    phonetic = wordPhonetic,
+                    phoneticSeparatorBefore = if (wordPhonetic != null && index > 0) " " else "",
                 )
+            }
+            val linePhonetic = if (wordPhonetics != null && syllables.any { !it.phonetic.isNullOrBlank() }) {
+                null
+            } else {
+                phonetic
             }
             if (entry.isBackground) {
                 lines.add(
@@ -88,7 +99,7 @@ fun List<LyricsEntry>.toSyncedLyrics(title: String = ""): SyncedLyrics {
                         alignment = KaraokeAlignment.End,
                         start = startMs,
                         end = endMs,
-                        phonetic = phonetic,
+                        phonetic = linePhonetic,
                     )
                 )
             } else {
@@ -99,7 +110,7 @@ fun List<LyricsEntry>.toSyncedLyrics(title: String = ""): SyncedLyrics {
                         alignment = KaraokeAlignment.Start,
                         start = startMs,
                         end = endMs,
-                        phonetic = phonetic,
+                        phonetic = linePhonetic,
                     )
                 )
             }

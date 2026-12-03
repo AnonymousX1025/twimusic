@@ -781,15 +781,7 @@ fun Player(
             val videoUrl = canvasVideoUrl
             if (!videoUrl.isNullOrBlank()) {
                 Box(
-                    modifier = innerModifier
-                        .fillMaxSize()
-                        .clickable(
-                            enabled = !isShowingLyrics && !isBleedActive,
-                            indication = null,
-                            interactionSource = remember { MutableInteractionSource() }
-                        ) {
-                            isShowingLyrics = !isShowingLyrics
-                        }
+                    modifier = innerModifier.fillMaxSize()
                 ) {
                     BackgroundVideoView(
                         videoUrl = videoUrl,
@@ -1297,11 +1289,6 @@ fun Player(
                                                 blendMode = BlendMode.DstIn
                                             )
                                         }
-                                        .clickable(
-                                            enabled = !isShowingLyrics,
-                                            indication = null,
-                                            interactionSource = remember { MutableInteractionSource() }
-                                        ) { isShowingLyrics = true }
                                 ) {
                                     Crossfade(
                                         targetState = mediaItem?.mediaMetadata?.artworkUri,
@@ -1354,6 +1341,23 @@ fun Player(
                                 ) {
                                     canvasContent(Modifier.fillMaxSize(), null)
                                 }
+                            }
+
+                            if ((isWideLandscapeLayer || (isCanvasActive && !isSquareCanvas)) && !isShowingLyrics) {
+                                FullscreenArtworkOverlay(
+                                    binder = binder,
+                                    isShowingLyrics = isShowingLyrics,
+                                    onShowLyrics = { isShowingLyrics = it },
+                                    isShowingStatsForNerds = isShowingStatsForNerds,
+                                    onShowStatsForNerds = { isShowingStatsForNerds = it },
+                                    likedAt = likedAt,
+                                    setLikedAt = { likedAt = it },
+                                    nestedScrollConnection = layoutState.preUpPostDownNestedScrollConnection,
+                                    isShowingLyricsDialog = isShowingLyricsDialog,
+                                    onShowLyricsDialog = { isShowingLyricsDialog = true },
+                                    onEnterPip = { pipHandler.enterPictureInPictureMode() },
+                                    modifier = Modifier.fillMaxSize()
+                                )
                             }
                         }
 
@@ -1468,7 +1472,7 @@ fun Player(
                             }
                         }
 
-                        if (isBleedVisible && !isShowingLyrics) {
+                        if ((isBleedVisible || isWideReady) && !isShowingLyrics) {
                             // Gesture surface above the (now invisible) cover box.
                             FullscreenArtworkOverlay(
                                 binder = binder,

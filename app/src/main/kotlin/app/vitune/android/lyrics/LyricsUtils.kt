@@ -1009,6 +1009,65 @@ object LyricsUtils {
         }
     }
 
+    suspend fun romanizeJapaneseWords(words: List<WordTimestamp>): List<String?>? = withContext(Dispatchers.Default) {
+        if (words.isEmpty()) return@withContext null
+        try {
+            val sb = StringBuilder()
+            val spans = ArrayList<IntRange>(words.size)
+            for (index in words.indices) {
+                val word = words[index]
+                val start = sb.length
+                sb.append(word.text)
+                val end = sb.length
+                spans.add(start until end)
+                if (word.hasTrailingSpace && index < words.lastIndex) {
+                    sb.append(' ')
+                }
+            }
+            val joinedText = sb.toString()
+            if (joinedText.isBlank()) return@withContext null
+
+            val tokens = kuromojiTokenizer.tokenize(joinedText)
+            val perWordTokens = Array(words.size) { ArrayList<String>(2) }
+            var wordIdx = 0
+            for (index in tokens.indices) {
+                val token = tokens[index]
+                val pos = token.position
+                while (wordIdx < spans.size && pos >= spans[wordIdx].last + 1) {
+                    wordIdx++
+                }
+                if (wordIdx >= spans.size) break
+                if (pos !in spans[wordIdx]) continue
+
+                val currentReading = if (token.reading.isNullOrEmpty() || token.reading == "*") {
+                    token.surface
+                } else {
+                    token.reading
+                }
+                val nextTokenReading = if (index + 1 < tokens.size) {
+                    tokens[index + 1].reading?.takeIf { it.isNotEmpty() && it != "*" } ?: tokens[index + 1].surface
+                } else {
+                    null
+                }
+                val romaji = katakanaToRomaji(currentReading, nextTokenReading).trim()
+                if (romaji.isNotEmpty()) {
+                    perWordTokens[wordIdx].add(romaji)
+                }
+            }
+
+            val result = words.indices.map { i ->
+                val joined = perWordTokens[i].joinToString(" ").trim()
+                val raw = words[i].text.trim()
+                if (joined.isEmpty() || joined.equals(raw, ignoreCase = true)) null else joined
+            }
+            if (result.any { it != null }) result else null
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     fun katakanaToRomaji(katakana: String?, nextKatakana: String? = null): String {
         if (katakana.isNullOrEmpty()) return ""
 
@@ -1548,23 +1607,41 @@ object LyricsUtils {
     suspend fun applyRomanization(entries: List<LyricsEntry>): Boolean = withContext(Dispatchers.Default) {
         if (entries.isEmpty()) return@withContext false
         val fullText = entries.joinToString("\n") { it.text }
+        val isJapaneseLyrics = isJapanese(fullText) && !isChinese(fullText)
         var changed = false
         for (entry in entries) {
-            if (!entry.romanizedTextFlow.value.isNullOrBlank() || entry.text.isBlank()) continue
-            val romanized = if (PUNJABI_REGEX.containsMatchIn(entry.text)) {
-                romanizePunjabi(entry.text)
-            } else {
-                romanize(
-                    text = fullText,
-                    line = entry.text,
-                    enabledLanguages = ROMANIZATION_LANGUAGES,
-                    romanizeCyrillicByLine = false
-                )
+            if (entry.text.isBlank()) continue
+            val needsLineRomanization = entry.romanizedTextFlow.value.isNullOrBlank()
+            val words = entry.words
+            val needsWordRomanization = isJapaneseLyrics &&
+                !words.isNullOrEmpty() &&
+                entry.wordRomanizationsFlow.value == null
+            if (!needsLineRomanization && !needsWordRomanization) continue
+
+            if (needsLineRomanization) {
+                val romanized = if (PUNJABI_REGEX.containsMatchIn(entry.text)) {
+                    romanizePunjabi(entry.text)
+                } else {
+                    romanize(
+                        text = fullText,
+                        line = entry.text,
+                        enabledLanguages = ROMANIZATION_LANGUAGES,
+                        romanizeCyrillicByLine = false
+                    )
+                }
+                val cleaned = romanized?.trim()
+                if (!cleaned.isNullOrEmpty() && !cleaned.equals(entry.text.trim(), ignoreCase = true)) {
+                    entry.romanizedTextFlow.value = cleaned
+                    changed = true
+                }
             }
-            val cleaned = romanized?.trim()
-            if (!cleaned.isNullOrEmpty() && !cleaned.equals(entry.text.trim(), ignoreCase = true)) {
-                entry.romanizedTextFlow.value = cleaned
-                changed = true
+
+            if (needsWordRomanization && words != null) {
+                val wordRomajis = romanizeJapaneseWords(words)
+                if (wordRomajis != null) {
+                    entry.wordRomanizationsFlow.value = wordRomajis
+                    changed = true
+                }
             }
         }
         changed
