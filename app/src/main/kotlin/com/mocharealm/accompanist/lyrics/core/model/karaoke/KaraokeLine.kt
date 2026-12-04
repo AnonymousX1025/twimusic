@@ -19,6 +19,8 @@ sealed interface KaraokeLine : ISyncedLine {
     override val start: Int
     override val end: Int
     val phonetic: String?
+    /** Optional timing for [phonetic]; lets the caption sweep at its own pace. */
+    val phoneticSegments: List<PhoneticSegment>?
     val languageTag: String?
         get() = syllables.firstNotNullOfOrNull { it.languageTag }
 
@@ -62,6 +64,7 @@ sealed interface KaraokeLine : ISyncedLine {
         val accompanimentLines: List<AccompanimentKaraokeLine>? = null,
         override val languageTag: String? =
             syllables.firstNotNullOfOrNull { it.languageTag },
+        override val phoneticSegments: List<PhoneticSegment>? = null,
     ) : KaraokeLine {
 
         init {
@@ -81,6 +84,7 @@ sealed interface KaraokeLine : ISyncedLine {
         override val phonetic: String? = null,
         override val languageTag: String? =
             syllables.firstNotNullOfOrNull { it.languageTag },
+        override val phoneticSegments: List<PhoneticSegment>? = null,
     ) : KaraokeLine {
         init {
             require(end >= start)
@@ -98,6 +102,7 @@ fun KaraokeLine.copy(
     end: Int = this.end,
     phonetic: String? = this.phonetic,
     languageTag: String? = this.languageTag,
+    phoneticSegments: List<PhoneticSegment>? = this.phoneticSegments,
 ): KaraokeLine = when (this) {
     is KaraokeLine.MainKaraokeLine -> this.copy(
         syllables = syllables,
@@ -107,6 +112,7 @@ fun KaraokeLine.copy(
         end = end,
         phonetic = phonetic,
         languageTag = languageTag,
+        phoneticSegments = phoneticSegments,
     )
 
     is KaraokeLine.AccompanimentKaraokeLine -> this.copy(
@@ -117,5 +123,6 @@ fun KaraokeLine.copy(
         end = end,
         phonetic = phonetic,
         languageTag = languageTag,
+        phoneticSegments = phoneticSegments,
     )
 }
