@@ -319,7 +319,7 @@ private fun prepareLine(
             wrapTextWithBalancedLineBreaks(it, animatedTranslationStyle, layoutWidth, measurer)
         }
     val linePhoneticText = line.phonetic?.takeIf { showPhonetic && it.isNotBlank() }
-    val wrappedPhonetic =
+    val wrappedPhonetic: String? =
         linePhoneticText?.let { phonetic ->
             val translationRows = wrappedTranslation?.split(Regex("\\r\\n|\\r|\\n")).orEmpty()
             val aligned = alignPhoneticLineBreaks(phonetic, translationRows)
@@ -335,6 +335,14 @@ private fun prepareLine(
         }
     val translationLayout = captionLayout(wrappedTranslation, animatedTranslationStyle)
     val phoneticLayout = captionLayout(wrappedPhonetic, animatedPhoneticStyle)
+    // The caption sweeps over its own geometry, so a short romanization under a long original
+    // fills at its own pace instead of following the original's highlight.
+    val phoneticSweep =
+        line.phoneticSegments?.let { segments ->
+            if (phoneticLayout != null && wrappedPhonetic != null)
+                buildPhoneticSweep(wrappedPhonetic, phoneticLayout, segments)
+            else null
+        }
     val compactLine =
         compactLayout?.let { compact ->
             PreparedLine(
@@ -348,6 +356,7 @@ private fun prepareLine(
                 after.map { it.compact ?: it },
                 translationLayout,
                 phoneticLayout,
+                phoneticSweep = phoneticSweep,
             )
         }
     return PreparedLine(
@@ -363,6 +372,7 @@ private fun prepareLine(
             phoneticLayout,
             compactLine,
             binding,
+            phoneticSweep,
         )
         .also { cache[line] = it }
 }

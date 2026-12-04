@@ -31,10 +31,10 @@ internal fun Modifier.lyricsVisualLayer(
             // Three times the reveal blur radius, outside the retained unscaled drawing bounds.
             val visualOutsets =
                 LayerOutsets(
-                    left = 24.dp,
-                    top = (-top).toDp() + 24.dp,
-                    right = 24.dp,
-                    bottom = (bottom - child.height).toDp() + 24.dp,
+                    left = 16.dp,
+                    top = (-top).toDp() + 16.dp,
+                    right = 16.dp,
+                    bottom = (bottom - child.height).toDp() + 16.dp,
                 )
             child.placeWithLayer(0, 0) {
                 block()

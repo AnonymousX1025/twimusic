@@ -206,7 +206,10 @@ class ListenTogetherManager(
         val generation: Long
     )
 
-    private val client = OkHttpClient.Builder().readTimeout(java.time.Duration.ZERO).build()
+    private val client = OkHttpClient.Builder()
+        .readTimeout(java.time.Duration.ZERO)
+        .pingInterval(20, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
     private val codec: ListenTogetherMessageCodec = createListenTogetherMessageCodec()
     private val clock = ServerClock { SystemClock.elapsedRealtime() }
     private val revisionFilter = PlaybackRevisionFilter()
@@ -269,9 +272,11 @@ class ListenTogetherManager(
     private var awaitingRoomResponse = false
     private var requestedRoomCode: String? = null
     private var sessionToken: String? = ListenTogetherPreferences.sessionToken.ifBlank { null }
+    private var incognitoEnabledByRoom = false
 
     private var pingSequence = 0L
     private var lastPongSequence = 0L
+    private var lastPongElapsedRealtime = 0L
     private val outstandingPings = LinkedHashMap<Long, Long>()
     private var requestSequence = 0L
     private val requestTypes = LinkedHashMap<Long, String>()
@@ -285,6 +290,8 @@ class ListenTogetherManager(
     private var loadingTrackId: String? = null
     private var barrier: PendingBarrier? = null
     private var playbackGeneration = 0L
+    private var consecutiveDriftReports = 0
+    private var lastDriftSign = 0
 
     // host publication state
     private var hostSequence = 0L
@@ -346,6 +353,18 @@ class ListenTogetherManager(
         reconnectAttempts = 0
         if (socket == null) connect()
     }
+
+    fun onNetworkAvailable() {
+        if (!ListenTogetherPreferences.enabled || closed) return
+        if (sessionToken != null || _isInRoom.value || pendingAction != null) {
+            reconnectAttempts = 0
+            reconnectJob?.cancel()
+            reconnectJob = null
+            if (socket == null) connect()
+        }
+    }
+
+    fun ensureConnected() = onNetworkAvailable()
 
     fun leaveRoom() {
         scope.launch { leaveRoomAndWait() }
@@ -562,6 +581,7 @@ class ListenTogetherManager(
                 clock.reset()
                 pingSequence = 0L
                 lastPongSequence = 0L
+                lastPongElapsedRealtime = SystemClock.elapsedRealtime()
                 outstandingPings.clear()
                 startPing(ws)
                 sendPendingAction()
@@ -601,7 +621,8 @@ class ListenTogetherManager(
             emitFailure(ListenTogetherEvent.Failure.Key.ConnectionFailed)
             return
         }
-        if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+        val hasSession = sessionToken != null || _isInRoom.value
+        if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS && !hasSession) {
             _connectionState.value = ListenTogetherConnectionState.ERROR
             emitFailure(ListenTogetherEvent.Failure.Key.ConnectionFailed)
             return
@@ -610,9 +631,13 @@ class ListenTogetherManager(
         restartDelayMs = null
         if (announced == null) reconnectAttempts++
         val attempt = reconnectAttempts.coerceAtLeast(1)
-        val delayMs = announced ?: reconnectDelayMillis(attempt)
+        val delayMs = announced
+            ?: if (attempt > MAX_RECONNECT_ATTEMPTS) 30_000L
+            else reconnectDelayMillis(attempt).coerceAtMost(30_000L)
         _connectionState.value = ListenTogetherConnectionState.RECONNECTING
-        _events.tryEmit(ListenTogetherEvent.Reconnecting(attempt, MAX_RECONNECT_ATTEMPTS))
+        if (attempt <= MAX_RECONNECT_ATTEMPTS) {
+            _events.tryEmit(ListenTogetherEvent.Reconnecting(attempt, MAX_RECONNECT_ATTEMPTS))
+        }
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
             delay(delayMs)
@@ -624,6 +649,12 @@ class ListenTogetherManager(
         pingJob?.cancel()
         pingJob = scope.launch {
             while (isActive && socket === session) {
+                val now = SystemClock.elapsedRealtime()
+                if (lastPongElapsedRealtime > 0L && now - lastPongElapsedRealtime > STEADY_PING_INTERVAL_MS * 3L) {
+                    log("Heartbeat timed out in background, resetting socket")
+                    session.cancel()
+                    break
+                }
                 send(MessageTypes.PING, pingPayload())
                 delay(
                     if (clock.sampleCount() < INITIAL_CLOCK_SAMPLES) INITIAL_PING_INTERVAL_MS
@@ -1088,6 +1119,7 @@ class ListenTogetherManager(
     private fun handlePong(payload: PongPayload) {
         if (payload.sequence <= lastPongSequence) return
         if (outstandingPings[payload.sequence] != payload.clientTime) return
+        lastPongElapsedRealtime = SystemClock.elapsedRealtime()
         val before = clock.sampleCount()
         val first = clock.recordSample(
             payload.clientTime,
@@ -1107,8 +1139,31 @@ class ListenTogetherManager(
 
     private fun correctReportedDrift(driftMs: Long) {
         val state = _roomState.value ?: return
-        if (_role.value != ListenTogetherRoomRole.GUEST || !state.isPlaying) return
-        if (loadingTrackId != null || barrier != null || abs(driftMs) < 200L) return
+        if (_role.value != ListenTogetherRoomRole.GUEST || !state.isPlaying || !playback.isPlaying()) {
+            consecutiveDriftReports = 0
+            return
+        }
+        if (loadingTrackId != null || barrier != null) {
+            consecutiveDriftReports = 0
+            return
+        }
+        val absDrift = abs(driftMs)
+        if (absDrift < 850L) {
+            consecutiveDriftReports = 0
+            lastDriftSign = 0
+            return
+        }
+        val sign = if (driftMs > 0L) 1 else -1
+        if (sign != lastDriftSign) {
+            lastDriftSign = sign
+            consecutiveDriftReports = 1
+        } else {
+            consecutiveDriftReports++
+        }
+        // Require either a large drift (>= 1800 ms) or two consecutive same-sign reports (>= 850 ms)
+        // so normal network jitter and audio buffer latency never trigger audible seek stutters.
+        if (absDrift < 1800L && consecutiveDriftReports < 2) return
+        consecutiveDriftReports = 0
         playback.seekTo((playback.positionMs() - driftMs).coerceAtLeast(0L))
     }
 
@@ -1152,8 +1207,16 @@ class ListenTogetherManager(
             PlaybackActions.PLAY -> {
                 if (updateBarrier(payload.position, payload.serverTime, true)) return
                 if (loadingTrackId == null && hasLoadedRoomTrack()) {
-                    payload.position?.let { syncPosition(it, payload.serverTime, true) }
-                    playback.setPlaying(true)
+                    val alreadyPlaying = playback.isPlaying()
+                    payload.position?.let {
+                        syncPosition(
+                            position = it,
+                            effectiveAt = payload.serverTime,
+                            playing = true,
+                            toleranceOverrideMs = if (alreadyPlaying) 1500L else 600L
+                        )
+                    }
+                    if (!alreadyPlaying) playback.setPlaying(true)
                 }
             }
 
@@ -1169,7 +1232,12 @@ class ListenTogetherManager(
                 if (updateBarrier(payload.position, payload.serverTime, null)) return
                 if (loadingTrackId == null && hasLoadedRoomTrack()) {
                     payload.position?.let {
-                        syncPosition(it, payload.serverTime, _roomState.value?.isPlaying == true)
+                        syncPosition(
+                            position = it,
+                            effectiveAt = payload.serverTime,
+                            playing = _roomState.value?.isPlaying == true,
+                            toleranceOverrideMs = 500L
+                        )
                     }
                 }
             }
@@ -1398,9 +1466,15 @@ class ListenTogetherManager(
         playback.setPlaying(pending.playing)
     }
 
-    private fun syncPosition(position: Long, effectiveAt: Long?, playing: Boolean) {
+    private fun syncPosition(
+        position: Long,
+        effectiveAt: Long?,
+        playing: Boolean,
+        toleranceOverrideMs: Long? = null
+    ) {
         val target = adjusted(position, effectiveAt, playing)
-        if (needsSeek(playback.positionMs(), target, if (playing) 750L else 100L)) {
+        val tolerance = toleranceOverrideMs ?: if (playing) 1200L else 100L
+        if (needsSeek(playback.positionMs(), target, tolerance)) {
             playback.seekTo(target)
         }
     }
@@ -1427,6 +1501,8 @@ class ListenTogetherManager(
         barrier = null
         loadingTrackId = null
         applyingRemote = false
+        consecutiveDriftReports = 0
+        lastDriftSign = 0
     }
 
     // ---- host publication -----------------------------------------------------------------
@@ -1608,6 +1684,13 @@ class ListenTogetherManager(
         _roomRequestPending.value = false
         _failedRoomTrack.value = null
         reconnectAttempts = 0
+        if (ListenTogetherPreferences.incognitoInRoom &&
+            !app.vitune.android.preferences.DataPreferences.incognitoMode
+        ) {
+            app.vitune.android.preferences.DataPreferences.incognitoAutoActivated = true
+            app.vitune.android.preferences.DataPreferences.incognitoMode = true
+            incognitoEnabledByRoom = true
+        }
         startObservers()
     }
 
@@ -1634,6 +1717,11 @@ class ListenTogetherManager(
         observerJob = null
         clearRoomRequest()
         _isInRoom.value = false
+        if (incognitoEnabledByRoom) {
+            incognitoEnabledByRoom = false
+            app.vitune.android.preferences.DataPreferences.incognitoAutoActivated = false
+            app.vitune.android.preferences.DataPreferences.incognitoMode = false
+        }
         _role.value = ListenTogetherRoomRole.NONE
         _roomState.value = null
         _userId.value = null

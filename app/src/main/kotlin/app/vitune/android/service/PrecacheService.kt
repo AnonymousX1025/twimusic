@@ -20,13 +20,23 @@ import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
 import androidx.media3.exoplayer.scheduler.Requirements
 import androidx.media3.exoplayer.workmanager.WorkManagerScheduler
+import android.net.Uri
 import app.vitune.android.Database
 import app.vitune.android.R
+import app.vitune.android.lyrics.LyricsHelper
+import app.vitune.android.lyrics.LyricsUtils
+import app.vitune.android.models.Lyrics
+import app.vitune.android.preferences.DataPreferences
 import app.vitune.android.transaction
 import app.vitune.android.utils.ActionReceiver
 import app.vitune.android.utils.download
 import app.vitune.android.utils.intent
+import app.vitune.android.utils.thumbnail
 import app.vitune.android.utils.toast
+import app.vitune.core.ui.utils.songBundle
+import coil3.imageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +51,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -267,6 +278,105 @@ class PrecacheService : DownloadService(
                         it.printStackTrace()
                         context.toast(context.getString(R.string.error_pre_cache))
                     }
+                }
+
+                val appContext = context.applicationContext
+                if (DataPreferences.preCacheArtwork) {
+                    mediaItem.mediaMetadata.artworkUri?.let { artworkUri ->
+                        coroutineScope.launch {
+                            cacheArtwork(appContext, artworkUri)
+                        }
+                    }
+                }
+                if (DataPreferences.preCacheLyrics) {
+                    coroutineScope.launch {
+                        cacheLyrics(appContext, mediaItem)
+                    }
+                }
+            }
+        }
+
+        private suspend fun cacheArtwork(context: Context, artworkUri: Uri) {
+            val urls = listOf(
+                artworkUri.thumbnail(1280),
+                artworkUri.thumbnail(512),
+                artworkUri
+            ).distinct()
+            val loader = context.imageLoader
+            for (uri in urls) {
+                runCatching {
+                    val request = ImageRequest.Builder(context)
+                        .data(uri)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .build()
+                    loader.execute(request)
+                }
+            }
+        }
+
+        private suspend fun cacheLyrics(context: Context, mediaItem: MediaItem) {
+            val videoId = mediaItem.mediaId
+            if (videoId.isBlank()) return
+            val existing = runCatching { Database.lyrics(videoId).firstOrNull() }.getOrNull()
+            if (existing != null && (!existing.synced.isNullOrBlank() || !existing.fixed.isNullOrBlank())) {
+                return
+            }
+
+            val metadata = mediaItem.mediaMetadata
+            val title = metadata.title?.toString().orEmpty()
+            val artist = metadata.artist?.toString().orEmpty()
+            if (title.isBlank()) return
+
+            val durationSeconds = (metadata.extras?.songBundle?.durationText.durationTextToMillis() / 1000L)
+                .toInt()
+                .coerceAtLeast(0)
+            val album = metadata.albumTitle?.toString()
+
+            val fetched = runCatching {
+                LyricsHelper.getLyrics(
+                    context = context,
+                    videoId = videoId,
+                    title = title,
+                    artist = artist,
+                    durationSeconds = durationSeconds,
+                    album = album
+                )
+            }.getOrNull() ?: return
+
+            val rawLyrics = fetched.lyrics
+            if (rawLyrics.isBlank()) return
+
+            val isSynced = rawLyrics.contains(Regex("\\[\\d+:\\d+"))
+            val plainBody = if (isSynced) {
+                LyricsUtils.stripMetadataTags(
+                    rawLyrics.lines()
+                        .map { it.replace(Regex("\\[\\d+:\\d+[^]]*\\]|<[^>]+>"), "").trim() }
+                        .filter { it.isNotBlank() }
+                        .joinToString("\n")
+                )
+            } else {
+                LyricsUtils.stripMetadataTags(rawLyrics)
+            }
+            val meta = LyricsUtils.extractMetadata(rawLyrics)
+            val metaHeader = buildList {
+                meta.provider?.let { add("[x-provider:${it.replace("]", ")")}]") }
+                meta.writers?.let { add("[x-writers:${it.replace("]", ")")}]") }
+            }.joinToString("\n")
+            val plainLyrics = if (plainBody.isBlank()) "" else if (metaHeader.isNotEmpty()) "$metaHeader\n$plainBody" else plainBody
+
+            val fixed = existing?.fixed?.takeIf { LyricsUtils.stripMetadataTags(it).isNotBlank() }
+                ?: plainLyrics
+            val synced = if (isSynced) rawLyrics else existing?.synced.orEmpty()
+
+            if (fixed.isNotBlank() || synced.isNotBlank()) {
+                transaction {
+                    Database.upsert(
+                        Lyrics(
+                            songId = videoId,
+                            fixed = fixed,
+                            synced = synced
+                        )
+                    )
                 }
             }
         }

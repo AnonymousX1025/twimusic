@@ -40,7 +40,11 @@ internal class DiscordPresenceController(
         PlaybackNetworkStateStore.init(context)
         player.addListener(this)
         scope.launch {
-            snapshotFlow { DiscordPreferences.enabled }.collect { enabled ->
+            snapshotFlow {
+                DiscordPreferences.enabled &&
+                    !(app.vitune.android.preferences.DataPreferences.incognitoMode &&
+                        app.vitune.android.preferences.DataPreferences.incognitoDisableRpc)
+            }.collect { enabled ->
                 if (enabled) {
                     DiscordRpcManager.init(DiscordHttp.client)
                     schedule()
@@ -83,7 +87,10 @@ internal class DiscordPresenceController(
     ) = schedule()
 
     private suspend fun sync() {
-        if (!DiscordPreferences.enabled || !player.shouldBePlaying) {
+        val rpcAllowed = DiscordPreferences.enabled &&
+            !(app.vitune.android.preferences.DataPreferences.incognitoMode &&
+                app.vitune.android.preferences.DataPreferences.incognitoDisableRpc)
+        if (!rpcAllowed || !player.shouldBePlaying) {
             loopJob?.cancel()
             DiscordRpcManager.clear()
             return

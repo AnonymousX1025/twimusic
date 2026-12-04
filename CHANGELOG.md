@@ -1,41 +1,151 @@
 # Changelog
 
-All notable changes to TwiMusic since the branding update.
+All notable releases of **TwiMusic** are documented in this file.
 
 ## [Unreleased]
 
 ### Added
-- **Rich presence settings section** (Settings → Rich presence) with two ports from [Metrolist](https://github.com/metrolistgroup/metrolist) (GPL-3.0):
-  - **Discord Rich Presence**: browser-based Discord login (OAuth PKCE), listening/playing/watching/competing activity type, custom activity name, artist icon badge, advanced mode with `{song.name}`/`{artist.name}`/`{album.name}`/URL placeholders, two customisable buttons, and an optional custom Discord application ID.
-  - **Listen Together**: wire-compatible with Metrolist rooms (same protocol, capability negotiation, buffering barrier, reconnect/session resume, default server) so TwiMusic and Metrolist users can share a room. Create/join/leave rooms, invite link & code, host approvals for join requests and song suggestions, kick/transfer host/block users, custom servers, optional host-volume sync.
-- **Google Sans Flex font option** (Settings → Appearance → Font), bundled with full Light (300), Regular (400), Medium (500), SemiBold (600) and Bold (700) weights matching Poppins across the entire UI.
-- **Lyrics use the app font** toggle: lyrics normally use the system font; this makes them follow the font chosen above.
-- **armeabi-v7a build**: release builds now ship per-ABI APKs for `arm64-v8a`, `armeabi-v7a` and `x86_64`, plus a universal APK (previously only a universal APK with arm64-v8a/x86_64 was produced). The release workflow (manual run asking for version name and changelog) uploads all four, and the in-app updater now downloads the APK matching the phone's ABI, falling back to the universal APK.
+- **Crossfade**: Ported Metrolist's dual-player crossfade engine with quintic smootherstep gain curves, configurable 1–15s duration, and optional gapless same-album playback under **Settings → Player**.
+- **Queue Lyrics Preloading**: Added configurable upcoming queue lyrics preloading (0–10 tracks, default 1) under **Settings → Lyrics**, with a 75% progress trigger option when preloading 1 track and a Wi-Fi-only toggle (enabled by default).
 
 ### Fixed
-- **Blur & Lava Lamp backgrounds on Android 11 and below**: `Modifier.blur` is a silent no-op before Android 12, so both backgrounds rendered as a plain un-blurred (or empty) image on older devices. They no longer use a live blur at all (see below), so they now look identical on every Android version.
-- **Blurred inactive lyric lines on Android 11 and below**: line blur relied on `RenderEffect` (Android 12+ only). On older versions each blurred line is now rendered once into a tiny bitmap, blurred on the CPU and drawn from there, with its fade/scale animations intact. Android 12+ keeps the GPU blur path unchanged.
+- **Lyrics**: Added per-word romanization sync for word-synced Japanese lyrics using contextual Kuromoji tokenization mapped onto individual `KaraokeSyllable` timings.
+- **Player**: Fixed double-tapping Wide/Fullscreen artwork opening and immediately closing lyrics instead of liking the track.
+- **Pre-cache / Downloads**: Fixed pre-caching/downloading songs not saving cover art and lyrics offline; added optional toggles (**Save cover art when caching** and **Save lyrics when caching**, both enabled by default) under **Settings → Cache**.
 
-### Changed
-- **Debug build artifact optimization**: the debug build workflow now packages only the universal APK, reducing artifact size from ~160MB to ~40MB per build.
-- **Optimize lyrics blur now uses pre-blurred text on every Android version**: the same cached CPU blur that Android 11 and below use is applied on Android 12+ when "Optimize lyrics blur" is on, replacing the live GPU blur for smoother scrolling. Turn the option off to get the live GPU blur back.
-- **Pre-rendered blurred backgrounds**: the artwork is blurred once per track, off the main thread, on a ≤128px copy, then cached and simply drawn. The Lava Lamp bakes its wash and rotating quarters the same way, so per frame the GPU only rotates textures - no full-screen live blur. New artwork now fades in over the old one instead of popping.
-- The background blur strength no longer changes when lyrics are toggled (the darkening overlay still does), so toggling lyrics never triggers a re-blur.
-
-### Performance
-- Animating the player's dark overlay no longer recomposes the whole player on every frame (the value is now read in the draw phase).
-- Lyrics frame loop: the active-line lookup used to scan every line and allocate new sets on every frame (60-120x/s). It's now a binary search into a precomputed timeline with the result cached per interval.
-- Lyric line blur on Android 11 and below snaps instead of re-blurring on every animation frame.
-
-## [1.2.7] - 2026-11-10
+## [1.3.6.2] - 2026-12-02
 
 ### Added
-- **New Branding & App Icon**: Replaced default app icon, Google Play artwork, status bar/lockscreen notification icon, and Android TV banner with new modern vector logo on AMOLED black background.
-- **Themed Icons (Monet)**: Added native Android 13+ monochrome adaptive icon support (`ic_launcher_monochrome`) that adapts to wallpaper accent colors.
-- **Changeable App Icons**: Added setting in **Settings → Appearance → App Icon** allowing users to switch between the new logo, the classic ViTune logo, and the new **Headphones** icon (with native themed icon support) dynamically via `<activity-alias>` without app restarts.
-
-### Changed
-- **Startup Update Checks**: Removed background WorkManager update worker and periodic notifications in favor of checking for updates on app startup by default, with an in-app out-of-date dialog featuring direct download/install, release notes, and progress reporting.
+- **Incognito Mode & Quick Toggle**:
+  - Added an Incognito mode option and a Navigation Rail quick-toggle setting under **Settings → Database** that disables search history, YouTube Music playback reporting, and local database history/playtime persistence.
+  - Always displays the Navigation Rail quick toggle while Incognito mode is active (hiding again when tapped to disable if the persistent toggle is off).
+  - Automatically disables Discord Rich Presence and switches the app color palette to monochrome when manually enabled with nothing playing, with toggles for both under **Settings → Database**.
+  - Added an **Enable incognito in room** option (enabled by default) in **Listen Together** settings.
+  - Long-pressing quick toggles (Listen Together, Incognito, Discord RPC) in the Navigation Rail opens their respective settings section.
+- **Lyrics Translation, Romanization & Credits**:
+  - Restored and enabled translated (`{tr:...}`, `x-translation`, `LyricsPlus`, and Google Translate auto-translation) and transliterated/romanized (`{roman:...}`, `x-roman`, Japanese/Korean/Chinese/Cyrillic/Hindi/Punjabi) lyrics across Accompanist and Classic modes, placing whole-line romanization directly below the main lyrics with softened contrast.
+  - Added lyrics writer and provider credits footer at the bottom of the lyrics view (Metrolist style).
+- **Pull-to-Refresh**: Added pull-down-to-refresh across refreshable screens (`Home`, `Discover`, `Artist`, `Album`, `Playlist`, `Moods`, `New Releases`, `Piped Playlists`, and `Search Results`), using Material 3 Expressive `LoadingIndicator` in Expressive mode and standard Material 3 `Indicator` in Classic mode.
+- **App Icon & Notifications**: Replaced the Headphones app icon (foreground, background, and monochrome) and updated player/service notifications to use the selected app icon's monochrome themed drawable.
 
 ### Fixed
-- **Lyrics Tap-to-Seek Blur Bug**: Fixed an issue where tapping an inactive lyric line to seek left the active line blurred until the line changed, by ensuring existing blur animators are cancelled immediately on user seek and active lines immediately snap to full focus.
+- **Lyrics**:
+  - Fixed lyrics getting stuck on a deactivated first line when toggling the lyrics overlay rapidly.
+  - Fixed active lyrics drifting progressively upward during overlapping active and background vocal lines by returning `0f` settled height for hidden top-level accompaniment lines and preserving the active follow anchor across post-scroll height collapses.
+  - Fixed crashes on cached Japanese lyrics by keeping Kuromoji dictionary/tokenizer classes in release builds and guarding romanization/translation failures.
+  - Reduced GPU/CPU frame drops on Exynos, Mali, Adreno, and MediaTek hardware by quantizing live `BlurEffect` and `LyricsReveal` blur steps, widening legacy pre-blur tile buckets, skipping blur on transparent lines, and fast-pathing cached text rasters.
+- **Dynamic Colors**: Detected black-and-white / monochrome cover art in dynamic Material You extraction so grayscale artwork uses a true monochrome palette instead of tinting red.
+- **Settings**:
+  - Fixed duplicate back button in **Settings → Listen Together** while keeping it when opened from the quick-access button.
+  - Added missing `Cover morph transitions` entry to Settings Search and fixed the search field cursor overlapping the placeholder text.
+- **MIUI Android 10**: Disabled OS Force Dark override so the Play/Pause button label stays crisp and dark against bright accent buttons instead of turning white or blending into the button background.
+- **Bleed Canvas Style**: Matched Bleed's canvas requirements to Wide/Fullscreen so square animated artwork plays inside the square cover box when "Canvas style for covers without canvas" is disabled.
+- **Listen Together**:
+  - Disabled touch interaction on the `Squiggly` and `TaperedWave` seekbars, swipe-to-skip gestures, and queue edits/reordering for room participants while keeping the seekbar visible.
+  - Reduced false micro-seek stutters when host and participants play in sync by debouncing ping drift reports and loosening periodic playback sync tolerances.
+  - Kept the foreground service, OkHttp WebSocket pings, pong watchdog, network-change recovery, and unlimited active-session background reconnects alive so rooms no longer drop silently in the background.
+
+## [1.3.6.1] - 2026-11-29
+
+### Fixed
+- **YouTube Login & Sync**:
+  - Fixed crashing when clicking log in and when using Google Autofill on the login page.
+  - Fixed getting stuck on "Finalizing sign in..." and the back button crash.
+  - Fixed WebView login syncing 0 playlists and stopped the `"Synced 0 playlists"` toast from showing on every app launch.
+  - Fixed the YouTube account card layout in Sync settings across Material 3 Expressive and Classic themes.
+- **Background Color Unload Bug**: Fixed app palette colors unloading after sitting in the background for a few minutes.
+- **Home / Quick Picks**: Fixed `"Because you listened to ..."` replacing Related albums, Similar artists, and Recommended playlists; it now stays below them.
+- **Listen Together**:
+  - Participants (non-hosts) now receive Mute/Unmute instead of Play/Pause, disabled Next/Previous buttons, and locked playback controls across the seekbar, lyrics screen, and notification media player.
+  - Required changing the default `"Android"` username before hosting or joining, with a clear prompt.
+  - Fixed white text on bright background on `"Approve"` buttons in Material 3 Expressive mode.
+- **Performance & Release Builds**:
+  - Skipped drawing the blurred player background while collapsed, pre-warmed preferences off the main thread, memoized home sections, and removed Coil debug logging.
+  - Stripped debug/info/warn logs from release builds so only error/fatal logs remain.
+
+### Added / Changed
+- Added **Cover morph transitions** toggle in Player settings (on by default).
+- Added a **Queue swipe-up indicator** on the player bottom bar (on by default) and hid the Queue button from the default bottom bar.
+
+## [1.3.6] - 2026-11-27
+
+### Added / Changed
+- Complete Material 3 Expressive redesign with visual overhauls and performance upgrades across the app.
+
+## [1.3.5] - 2026-11-21
+
+### Added / Changed
+- Added **Listen Together** synchronized listening rooms (ported from Metrolist / `metroserver`).
+- Added **Discord Rich Presence** integration and configuration.
+- Various stability and UI improvements.
+
+## [1.3.4.2] - 2026-11-15
+
+### Fixed
+- Minor hotfixes following v1.3.4.1.
+
+## [1.3.4.1] - 2026-11-15
+
+### Fixed
+- Minor bug fixes.
+
+## [1.3.4] - 2026-11-15
+
+### Added / Fixed
+- Quality-of-life improvements and bug fixes.
+
+## [1.3.3] - 2026-11-14
+
+### Added
+- Lyrics now follow the selected app font.
+- Added **Google Sans Flex** font option.
+
+## [1.3.2] - 2026-11-14
+
+### Added / Fixed
+- Added separate release APKs for `arm64-v8a`, `armeabi-v7a`, and `universal`.
+- Fixed lyrics blur rendering for older Android devices.
+
+## [1.3.1] - 2026-11-13
+
+### Fixed
+- Fixed lyrics line blur behavior and added an Android 11 blur fallback.
+- Performance optimizations and bug fixes.
+
+## [1.3.0] - 2026-11-12
+
+### Added
+- Added `lrc.red` lyrics provider.
+- Reworked lyrics experience with Accompanist Apple Music-style synced lyrics UI and performance optimizations.
+
+## [1.2.9] - 2026-11-11
+
+### Changed / Fixed
+- Made the headphones icon the default app icon.
+- Fixed the bug causing lyrics rendering/animations to glitch out.
+
+## [1.2.8] - 2026-11-10
+
+### Added / Fixed
+- Added the Twiggy app icon.
+- Fixed a bug where tapping lyrics did not unblur them.
+
+## [1.2.7] - 2026-11-09
+
+### Fixed
+- Initial release hotfix addressing app versioning.
+
+[Unreleased]: https://github.com/twixxty/twimusic/compare/v1.3.6.1...HEAD
+[1.3.6.1]: https://github.com/twixxty/twimusic/compare/v1.3.6...v1.3.6.1
+[1.3.6]: https://github.com/twixxty/twimusic/compare/v1.3.5...v1.3.6
+[1.3.5]: https://github.com/twixxty/twimusic/compare/v1.3.4.2...v1.3.5
+[1.3.4.2]: https://github.com/twixxty/twimusic/compare/v1.3.4.1...v1.3.4.2
+[1.3.4.1]: https://github.com/twixxty/twimusic/compare/v1.3.4...v1.3.4.1
+[1.3.4]: https://github.com/twixxty/twimusic/compare/v1.3.3...v1.3.4
+[1.3.3]: https://github.com/twixxty/twimusic/compare/v1.3.2...v1.3.3
+[1.3.2]: https://github.com/twixxty/twimusic/compare/v1.3.1...v1.3.2
+[1.3.1]: https://github.com/twixxty/twimusic/compare/v1.3.0...v1.3.1
+[1.3.0]: https://github.com/twixxty/twimusic/compare/v1.2.9...v1.3.0
+[1.2.9]: https://github.com/twixxty/twimusic/compare/v1.2.8...v1.2.9
+[1.2.8]: https://github.com/twixxty/twimusic/compare/v1.2.7...v1.2.8
+[1.2.7]: https://github.com/twixxty/twimusic/commits/v1.2.7

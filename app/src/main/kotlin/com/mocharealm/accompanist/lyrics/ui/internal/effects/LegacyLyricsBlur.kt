@@ -33,7 +33,7 @@ internal fun tileBlurActive(): Boolean =
 internal val LocalLyricsLineBlur = staticCompositionLocalOf<() -> Float> { { 0f } }
 
 /** Blur radii are snapped to this many pixels so a tile is blurred only a handful of times. */
-internal const val LEGACY_BLUR_STEP_PX = 2f
+internal const val LEGACY_BLUR_STEP_PX = 4f
 
 /** Working sigma after shrinking; the tile is shrunk until its blur radius is about this. */
 private const val WORKING_SIGMA_PX = 2.5f

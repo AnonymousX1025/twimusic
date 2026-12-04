@@ -64,7 +64,9 @@ fun ArtistOverview(
     onAlbumClick: (String) -> Unit,
     thumbnailContent: @Composable () -> Unit,
     headerContent: @Composable (textButton: (@Composable () -> Unit)?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isRefreshing: Boolean = false,
+    onRefresh: (() -> Unit)? = null
 ) = LayoutWithAdaptiveThumbnail(
     thumbnailContent = thumbnailContent,
     modifier = modifier
@@ -78,7 +80,7 @@ fun ArtistOverview(
 
     val scrollState = rememberScrollState()
 
-    Box {
+    val contentBody: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
@@ -277,6 +279,17 @@ fun ArtistOverview(
                 }
             )
         }
+    }
+
+    if (onRefresh != null) {
+        app.vitune.android.ui.components.themed.PullToRefreshContainer(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh
+        ) {
+            contentBody()
+        }
+    } else {
+        Box { contentBody() }
     }
 }
 

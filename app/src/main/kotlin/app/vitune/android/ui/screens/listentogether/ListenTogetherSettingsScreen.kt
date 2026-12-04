@@ -268,6 +268,13 @@ fun ListenTogetherSettingsScreen(onBack: () -> Unit = {}) {
                 isChecked = ListenTogetherPreferences.showQuickAccess,
                 onCheckedChange = { ListenTogetherPreferences.showQuickAccess = it }
             )
+
+            SwitchSettingsEntry(
+                title = stringResource(R.string.lt_incognito_in_room),
+                text = stringResource(R.string.lt_incognito_in_room_description),
+                isChecked = ListenTogetherPreferences.incognitoInRoom,
+                onCheckedChange = { ListenTogetherPreferences.incognitoInRoom = it }
+            )
         }
 
         SettingsGroupSpacer()

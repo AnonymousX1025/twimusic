@@ -23,13 +23,22 @@ object YouTubeLyricsProvider : LyricsProvider {
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
             val nextResult = YouTube.next(WatchEndpoint(videoId = id)).getOrThrow()
-            Result.success(
-                YouTube
-                    .lyrics(
-                        endpoint = nextResult.lyricsEndpoint
-                            ?: throw IllegalStateException("Lyrics endpoint not found"),
-                    ).getOrThrow() ?: throw IllegalStateException("Lyrics unavailable")
-            )
+            val (text, credit) = YouTube
+                .lyricsWithCredit(
+                    endpoint = nextResult.lyricsEndpoint
+                        ?: throw IllegalStateException("Lyrics endpoint not found"),
+                ).getOrThrow() ?: throw IllegalStateException("Lyrics unavailable")
+            val sourceName = credit
+                ?.removePrefix("Source:")
+                ?.removePrefix("Lyrics provided by")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            val resultText = if (sourceName != null) {
+                "[x-provider:${sourceName.replace("]", ")")}]\n$text"
+            } else {
+                text
+            }
+            Result.success(resultText)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Result.failure(e)

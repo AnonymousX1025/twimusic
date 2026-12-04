@@ -83,6 +83,37 @@ fun DatabaseSettings() = with(DataPreferences) {
     SettingsCategoryScreen(title = stringResource(R.string.database)) {
         SettingsGroup(title = stringResource(R.string.cleanup)) {
             SwitchSettingsEntry(
+                title = stringResource(R.string.incognito_mode),
+                text = stringResource(R.string.incognito_mode_description),
+                isChecked = incognitoMode,
+                onCheckedChange = {
+                    incognitoAutoActivated = false
+                    incognitoMode = it
+                }
+            )
+
+            SwitchSettingsEntry(
+                title = stringResource(R.string.incognito_quick_toggle),
+                text = stringResource(R.string.incognito_quick_toggle_description),
+                isChecked = showIncognitoQuickToggle,
+                onCheckedChange = { showIncognitoQuickToggle = it }
+            )
+
+            SwitchSettingsEntry(
+                title = stringResource(R.string.incognito_disable_rpc),
+                text = stringResource(R.string.incognito_disable_rpc_description),
+                isChecked = incognitoDisableRpc,
+                onCheckedChange = { incognitoDisableRpc = it }
+            )
+
+            SwitchSettingsEntry(
+                title = stringResource(R.string.incognito_monochrome_palette),
+                text = stringResource(R.string.incognito_monochrome_palette_description),
+                isChecked = incognitoMonochromePalette,
+                onCheckedChange = { incognitoMonochromePalette = it }
+            )
+
+            SwitchSettingsEntry(
                 title = stringResource(R.string.pause_playback_history),
                 text = stringResource(R.string.pause_playback_history_description),
                 isChecked = pauseHistory,

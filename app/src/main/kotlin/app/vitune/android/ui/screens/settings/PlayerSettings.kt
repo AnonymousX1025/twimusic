@@ -217,6 +217,40 @@ fun PlayerSettings() = with(PlayerPreferences) {
             }
 
             SwitchSettingsEntry(
+                title = stringResource(R.string.crossfade),
+                text = stringResource(R.string.crossfade_description),
+                isChecked = crossfadeEnabled,
+                onCheckedChange = { crossfadeEnabled = it }
+            )
+
+            AnimatedVisibility(visible = crossfadeEnabled) {
+                Column {
+                    var newValue by remember(crossfadeDuration) {
+                        mutableFloatStateOf(crossfadeDuration)
+                    }
+
+                    SliderSettingsEntry(
+                        title = stringResource(R.string.crossfade_duration),
+                        text = stringResource(R.string.crossfade_duration_description),
+                        state = newValue,
+                        onSlide = { newValue = it },
+                        onSlideComplete = { crossfadeDuration = newValue },
+                        toDisplay = { "${it.toInt()}s" },
+                        range = 1f..15f,
+                        steps = 13,
+                        showTicks = true
+                    )
+
+                    SwitchSettingsEntry(
+                        title = stringResource(R.string.crossfade_gapless),
+                        text = stringResource(R.string.crossfade_gapless_description),
+                        isChecked = crossfadeGapless,
+                        onCheckedChange = { crossfadeGapless = it }
+                    )
+                }
+            }
+
+            SwitchSettingsEntry(
                 title = stringResource(R.string.bass_boost),
                 text = stringResource(R.string.bass_boost_description),
                 isChecked = bassBoost,

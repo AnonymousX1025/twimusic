@@ -16,7 +16,10 @@ object TTMLParser {
         val words: List<ParsedWord>,
         val agent: String? = null,
         val isBackground: Boolean = false,
-        val backgroundLines: List<ParsedLine> = emptyList()
+        val backgroundLines: List<ParsedLine> = emptyList(),
+        val translation: String? = null,
+        val romanization: String? = null,
+        val songWriters: List<String> = emptyList(),
     )
     
     data class ParsedWord(
@@ -40,6 +43,45 @@ object TTMLParser {
         if (direct.isNotEmpty()) return direct
         return el.getAttributeNS("http://www.w3.org/ns/ttml#metadata", localName)
     }
+
+    private fun getKeyAttr(el: Element): String {
+        val itunes = el.getAttribute("itunes:key")
+        if (itunes.isNotEmpty()) return itunes
+        val xmlId = el.getAttribute("xml:id")
+        if (xmlId.isNotEmpty()) return xmlId
+        return el.getAttribute("key")
+    }
+
+    private fun collectElementsByLocalName(root: Element, targetName: String, out: MutableList<Element>) {
+        var child = root.firstChild
+        while (child != null) {
+            if (child is Element) {
+                val name = child.localName ?: child.nodeName.substringAfterLast(':')
+                if (name == targetName) {
+                    out.add(child)
+                } else {
+                    collectElementsByLocalName(child, targetName, out)
+                }
+            }
+            child = child.nextSibling
+        }
+    }
+
+    fun extractSongWriters(ttml: String): List<String> = runCatching {
+        val factory = DocumentBuilderFactory.newInstance()
+        factory.isNamespaceAware = true
+        try { factory.setFeature("http://xml.org/sax/features/external-general-entities", false) } catch (_: Exception) {}
+        try { factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false) } catch (_: Exception) {}
+        try { factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) } catch (_: Exception) {}
+        try { factory.setXIncludeAware(false) } catch (_: Exception) {}
+        try { factory.isExpandEntityReferences = false } catch (_: Exception) {}
+        val root = factory.newDocumentBuilder().parse(ttml.byteInputStream()).documentElement
+        val head = findChild(root, "head") ?: return@runCatching emptyList()
+        val meta = findChild(head, "metadata") ?: return@runCatching emptyList()
+        val writers = mutableListOf<Element>()
+        collectElementsByLocalName(meta, "songwriter", writers)
+        writers.mapNotNull { it.textContent?.trim()?.takeIf { s -> s.isNotEmpty() } }.distinct()
+    }.getOrDefault(emptyList())
 
     private fun timingAttr(el: Element, localName: String): String {
         val direct = el.getAttribute(localName)
@@ -91,6 +133,11 @@ object TTMLParser {
             val root = doc.documentElement
 
             var globalOffset = 0.0
+            val songWriters = mutableListOf<String>()
+            val headTranslations = mutableMapOf<String, String>()
+            val headTransliterations = mutableMapOf<String, String>()
+            val preferredLang = java.util.Locale.getDefault().language.lowercase()
+
             // Manual search for head/metadata/audio to avoid getElementsByTagName
             val head = findChild(root, "head")
             if (head != null) {
@@ -100,12 +147,51 @@ object TTMLParser {
                     if (audio != null) {
                         globalOffset = audio.getAttribute("lyricOffset").toDoubleOrNull() ?: 0.0
                     }
+                    val writerEls = mutableListOf<Element>()
+                    collectElementsByLocalName(meta, "songwriter", writerEls)
+                    writerEls.mapNotNullTo(songWriters) { it.textContent?.trim()?.takeIf { s -> s.isNotEmpty() } }
+
+                    // Collect iTunesMetadata translations & transliterations keyed by `for` attribute
+                    val translationBlocks = mutableListOf<Element>()
+                    collectElementsByLocalName(meta, "translation", translationBlocks)
+                    val sortedTranslations = translationBlocks.sortedByDescending {
+                        val lang = it.getAttribute("xml:lang").ifEmpty { it.getAttribute("lang") }.lowercase()
+                        lang == preferredLang || lang.startsWith("$preferredLang-")
+                    }
+                    for (block in sortedTranslations) {
+                        val textEls = mutableListOf<Element>()
+                        collectElementsByLocalName(block, "text", textEls)
+                        for (t in textEls) {
+                            val key = t.getAttribute("for").trim()
+                            val value = t.textContent?.trim().orEmpty()
+                            if (key.isNotEmpty() && value.isNotEmpty()) {
+                                headTranslations.putIfAbsent(key, value)
+                            }
+                        }
+                    }
+
+                    val translitBlocks = mutableListOf<Element>()
+                    collectElementsByLocalName(meta, "transliteration", translitBlocks)
+                    for (block in translitBlocks) {
+                        val textEls = mutableListOf<Element>()
+                        collectElementsByLocalName(block, "text", textEls)
+                        for (t in textEls) {
+                            val key = t.getAttribute("for").trim()
+                            val value = t.textContent?.trim().orEmpty()
+                            if (key.isNotEmpty() && value.isNotEmpty()) {
+                                headTransliterations.putIfAbsent(key, value)
+                            }
+                        }
+                    }
                 }
             }
 
             val body = findChild(root, "body")
             if (body != null) {
-                walk(body, lines, globalOffset, null)
+                walk(body, lines, globalOffset, null, headTranslations, headTransliterations)
+            }
+            if (lines.isNotEmpty() && songWriters.isNotEmpty()) {
+                lines[0] = lines[0].copy(songWriters = songWriters.distinct())
             }
         } catch (e: Exception) {
             Timber.e(e, "TTMLParser.parseTTML: Failed to parse TTML")
@@ -126,7 +212,14 @@ object TTMLParser {
         return null
     }
 
-    private fun walk(element: Element, lines: MutableList<ParsedLine>, offset: Double, parentAgent: String?) {
+    private fun walk(
+        element: Element,
+        lines: MutableList<ParsedLine>,
+        offset: Double,
+        parentAgent: String?,
+        headTranslations: Map<String, String> = emptyMap(),
+        headTransliterations: Map<String, String> = emptyMap(),
+    ) {
         val name = element.localName ?: element.nodeName.substringAfterLast(':')
         var currentAgent = parentAgent
 
@@ -136,19 +229,28 @@ object TTMLParser {
                 if (a.isNotEmpty()) currentAgent = a
             }
             "p" -> {
-                parseP(element, lines, offset, currentAgent)
+                parseP(element, lines, offset, currentAgent, headTranslations, headTransliterations)
                 return // Don't descend into p, parseP handles children
             }
         }
 
         var child = element.firstChild
         while (child != null) {
-            if (child is Element) walk(child, lines, offset, currentAgent)
+            if (child is Element) {
+                walk(child, lines, offset, currentAgent, headTranslations, headTransliterations)
+            }
             child = child.nextSibling
         }
     }
 
-    private fun parseP(p: Element, lines: MutableList<ParsedLine>, offset: Double, divAgent: String?) {
+    private fun parseP(
+        p: Element,
+        lines: MutableList<ParsedLine>,
+        offset: Double,
+        divAgent: String?,
+        headTranslations: Map<String, String> = emptyMap(),
+        headTransliterations: Map<String, String> = emptyMap(),
+    ) {
         var begin = p.getAttribute("begin")
         if (begin.isEmpty()) {
             begin = p.getAttributeNS(TTML_PARAMETER_NS, "begin")
@@ -160,6 +262,8 @@ object TTMLParser {
         val startTime = parseTime(begin) + offset
         val spanInfos = mutableListOf<SpanInfo>()
         val backgroundLines = mutableListOf<ParsedLine>()
+        val inlineTranslation = StringBuilder()
+        val inlineRoman = StringBuilder()
         
         val agent = getAttr(p, "agent").ifEmpty { divAgent }
         val isPBackground = getAttr(p, "role") == "x-bg"
@@ -175,13 +279,34 @@ object TTMLParser {
                             if (isPBackground) parseWordSpan(child, offset, spanInfos, child)
                             else parseBackgroundSpan(child, startTime, offset)?.let { backgroundLines.add(it) }
                         }
-                        "x-translation", "x-roman" -> {}
+                        "x-translation" -> {
+                            val txt = child.textContent?.trim().orEmpty()
+                            if (txt.isNotEmpty()) {
+                                if (inlineTranslation.isNotEmpty()) inlineTranslation.append(' ')
+                                inlineTranslation.append(txt)
+                            }
+                        }
+                        "x-roman" -> {
+                            val txt = child.textContent?.trim().orEmpty()
+                            if (txt.isNotEmpty()) {
+                                if (inlineRoman.isNotEmpty()) inlineRoman.append(' ')
+                                inlineRoman.append(txt)
+                            }
+                        }
                         else -> parseWordSpan(child, offset, spanInfos, child)
                     }
                 }
             }
             child = child.nextSibling
         }
+
+        val lineKey = getKeyAttr(p)
+        val finalTranslation = inlineTranslation.toString().trim().ifEmpty {
+            if (lineKey.isNotEmpty()) headTranslations[lineKey] else null
+        }?.takeIf { it.isNotEmpty() }
+        val finalRoman = inlineRoman.toString().trim().ifEmpty {
+            if (lineKey.isNotEmpty()) headTransliterations[lineKey] else null
+        }?.takeIf { it.isNotEmpty() }
         
         val words = mergeSpansIntoWords(spanInfos)
         val lineText = if (words.isEmpty()) getDirectText(p).trim() else buildLineText(words)
@@ -195,13 +320,26 @@ object TTMLParser {
                     isBackground = true
                 ))
             } else emptyList()
-            lines.add(ParsedLine(lineText, startTime, words, agent, isPBackground, bgLines))
+            lines.add(
+                ParsedLine(
+                    text = lineText,
+                    startTime = startTime,
+                    words = words,
+                    agent = agent,
+                    isBackground = isPBackground,
+                    backgroundLines = bgLines,
+                    translation = finalTranslation,
+                    romanization = finalRoman,
+                )
+            )
         } else if (backgroundLines.isNotEmpty()) {
             lines.add(ParsedLine(
                 text = backgroundLines.joinToString(" ") { it.text },
                 startTime = backgroundLines.minOf { it.startTime },
                 words = backgroundLines.flatMap { it.words },
-                isBackground = true
+                isBackground = true,
+                translation = finalTranslation,
+                romanization = finalRoman,
             ))
         }
     }
@@ -332,6 +470,10 @@ object TTMLParser {
                 (hasBackgroundLine && agentMap.size == 1 && agentMap.containsKey("v1"))
         
         val sb = StringBuilder(lines.size * 128)
+        val writers = lines.firstNotNullOfOrNull { it.songWriters.takeIf { w -> w.isNotEmpty() } }
+        if (!writers.isNullOrEmpty()) {
+            sb.append("[x-writers:").append(writers.joinToString(", ").replace("]", ")")).append("]\n")
+        }
         var lastBg = false
         lines.forEach { line ->
             val time = formatLrcTime(line.startTime)
@@ -339,14 +481,23 @@ object TTMLParser {
             if (!isBg) lastBg = false
             
             val agentId = agentMap[line.agent?.lowercase()]
-            val tag = when {
+            val agentTag = when {
                 isBg -> if (lastBg) "" else "{bg}"
                 multi && agentId != null -> "{agent:$agentId}"
                 else -> ""
             }
             if (isBg) lastBg = true
 
-            sb.append(time).append(tag).append(line.text).append('\n')
+            val romanTag = line.romanization
+                ?.takeIf { it.isNotBlank() }
+                ?.let { "{roman:${it.replace("}", ")")}}" }
+                ?: ""
+            val trTag = line.translation
+                ?.takeIf { it.isNotBlank() }
+                ?.let { "{tr:${it.replace("}", ")")}}" }
+                ?: ""
+
+            sb.append(time).append(agentTag).append(romanTag).append(trTag).append(line.text).append('\n')
             if (line.words.isNotEmpty()) {
                 sb.append('<')
                 line.words.forEachIndexed { i, w ->

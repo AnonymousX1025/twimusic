@@ -252,13 +252,88 @@ fun ColorPalette.amoled() = if (isDark) {
     )
 } else this
 
+private fun monochromeColorPalette(isDark: Boolean, darkness: Darkness): ColorPalette =
+    if (isDark) ColorPalette(
+        background0 = if (darkness == Darkness.Normal) Color(0xff101010) else Color.Black,
+        background1 = if (darkness == Darkness.Normal) Color(0xff181818) else Color.Black,
+        background2 = if (darkness == Darkness.Normal) Color(0xff242424) else Color.Black,
+        text = Color(0xfff4f4f4),
+        textSecondary = Color(0xffb0b0b0),
+        textDisabled = Color(0xff6e6e6e),
+        accent = if (darkness == Darkness.AMOLED) Color(0xffc8c8c8) else Color(0xffd8d8d8),
+        onAccent = Color(0xff141414),
+        isDefault = false,
+        isDark = true
+    ) else ColorPalette(
+        background0 = Color(0xfffafafa),
+        background1 = Color(0xfff0f0f0),
+        background2 = Color(0xffe2e2e2),
+        text = Color(0xff141414),
+        textSecondary = Color(0xff5a5a5a),
+        textDisabled = Color(0xff9e9e9e),
+        accent = Color(0xff303030),
+        onAccent = Color.White,
+        isDefault = false,
+        isDark = false
+    )
+
+private val monochromeBitmapCache = LruCache<Int, Boolean>(24)
+
+private fun isMonochromeBitmap(bitmap: Bitmap): Boolean {
+    if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return false
+    val key = bitmap.hashCode()
+    monochromeBitmapCache.get(key)?.let { return it }
+
+    val size = 32
+    val scaled = if (bitmap.width > size || bitmap.height > size) {
+        Bitmap.createScaledBitmap(bitmap, size, size, false)
+    } else {
+        bitmap
+    }
+    return try {
+        val w = scaled.width
+        val h = scaled.height
+        val pixels = IntArray(w * h)
+        scaled.getPixels(pixels, 0, w, 0, 0, w, h)
+        var coloredPixels = 0
+        var visiblePixels = 0
+        for (pixel in pixels) {
+            val a = (pixel ushr 24) and 0xff
+            if (a < 32) continue
+            visiblePixels++
+            val r = (pixel ushr 16) and 0xff
+            val g = (pixel ushr 8) and 0xff
+            val b = pixel and 0xff
+            val maxChannel = maxOf(r, g, b)
+            val minChannel = minOf(r, g, b)
+            if (maxChannel - minChannel > 20) {
+                coloredPixels++
+            }
+        }
+        val isMono = visiblePixels > 0 && (coloredPixels.toFloat() / visiblePixels.toFloat()) < 0.03f
+        monochromeBitmapCache.put(key, isMono)
+        isMono
+    } catch (_: Throwable) {
+        false
+    } finally {
+        if (scaled != bitmap) {
+            scaled.recycle()
+        }
+    }
+}
+
 fun colorPaletteOf(
     source: ColorSource,
     darkness: Darkness,
     isDark: Boolean,
     materialAccentColor: Color?,
-    sampleBitmap: Bitmap?
+    sampleBitmap: Bitmap?,
+    monochrome: Boolean = false
 ): ColorPalette {
+    if (monochrome || (source == ColorSource.Dynamic && sampleBitmap != null && isMonochromeBitmap(sampleBitmap))) {
+        return monochromeColorPalette(isDark = isDark, darkness = darkness)
+    }
+
     val accentColor = accentColorOf(
         source = source,
         isDark = isDark,

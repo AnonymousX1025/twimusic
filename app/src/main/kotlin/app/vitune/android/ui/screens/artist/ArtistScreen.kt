@@ -8,6 +8,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -70,6 +73,31 @@ fun ArtistScreen(browseId: String) {
     var artist by persist<Artist?>("artist/$browseId/artist")
 
     var artistPage by persist<Innertube.ArtistPage?>("artist/$browseId/artistPage")
+    var refreshNonce by rememberSaveable { mutableStateOf(0) }
+    var isRefreshing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(refreshNonce) {
+        if (refreshNonce <= 0) return@LaunchedEffect
+        try {
+            withContext(Dispatchers.IO) {
+                Innertube.artistPage(BrowseBody(browseId = browseId))
+                    ?.onSuccess { currentArtistPage ->
+                        artistPage = currentArtistPage
+                        Database.upsert(
+                            Artist(
+                                id = browseId,
+                                name = currentArtistPage.name,
+                                thumbnailUrl = currentArtistPage.thumbnail?.url,
+                                timestamp = System.currentTimeMillis(),
+                                bookmarkedAt = artist?.bookmarkedAt
+                            )
+                        )
+                    }
+            }
+        } finally {
+            isRefreshing = false
+        }
+    }
 
     LaunchedEffect(Unit) {
         Database
@@ -187,7 +215,14 @@ fun ArtistScreen(browseId: String) {
                             onAlbumClick = { albumRoute(it) },
                             onViewAllSongsClick = { UIStatePreferences.artistScreenTabIndex = 1 },
                             onViewAllAlbumsClick = { UIStatePreferences.artistScreenTabIndex = 2 },
-                            onViewAllSinglesClick = { UIStatePreferences.artistScreenTabIndex = 3 }
+                            onViewAllSinglesClick = { UIStatePreferences.artistScreenTabIndex = 3 },
+                            isRefreshing = isRefreshing,
+                            onRefresh = {
+                                if (!isRefreshing) {
+                                    isRefreshing = true
+                                    refreshNonce++
+                                }
+                            }
                         )
 
                         1 -> ItemsPage(

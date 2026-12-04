@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -59,6 +60,8 @@ fun MoreMoodsList(
         .padding(endPaddingValues)
 
     var moodsPage by persist<BrowseResult>(tag = "more_moods/list")
+    var refreshNonce by remember { mutableStateOf(0) }
+    var isRefreshing by remember { mutableStateOf(false) }
     val data by remember {
         derivedStateOf {
             moodsPage?.items?.map {
@@ -67,24 +70,39 @@ fun MoreMoodsList(
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (moodsPage != null) return@LaunchedEffect
-
-        moodsPage = Innertube
-            .browse(BrowseBody(browseId = DEFAULT_BROWSE_ID))
-            ?.also { it.exceptionOrNull()?.printStackTrace() }
-            ?.getOrNull()
+    LaunchedEffect(refreshNonce) {
+        val forceRefresh = refreshNonce > 0
+        if (!forceRefresh && moodsPage != null) return@LaunchedEffect
+        if (forceRefresh) isRefreshing = true
+        try {
+            val fresh = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                Innertube
+                    .browse(BrowseBody(browseId = DEFAULT_BROWSE_ID))
+                    ?.also { it.exceptionOrNull()?.printStackTrace() }
+                    ?.getOrNull()
+            }
+            if (fresh != null || moodsPage == null) {
+                moodsPage = fresh
+            }
+        } finally {
+            isRefreshing = false
+        }
     }
 
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(columns),
-        contentPadding = windowInsets
-            .only(WindowInsetsSides.Vertical + WindowInsetsSides.End)
-            .asPaddingValues(),
-        modifier = modifier
-            .background(colorPalette.background0)
-            .fillMaxSize()
+    app.vitune.android.ui.components.themed.PullToRefreshContainer(
+        isRefreshing = isRefreshing,
+        onRefresh = { if (!isRefreshing) refreshNonce++ },
+        modifier = modifier.fillMaxSize()
     ) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns),
+            contentPadding = windowInsets
+                .only(WindowInsetsSides.Vertical + WindowInsetsSides.End)
+                .asPaddingValues(),
+            modifier = Modifier
+                .background(colorPalette.background0)
+                .fillMaxSize()
+        ) {
         item(
             key = "header",
             contentType = 0,
@@ -136,6 +154,7 @@ fun MoreMoodsList(
                     SongItemPlaceholder(thumbnailSize = Dimensions.thumbnails.song)
                 }
             }
+        }
         }
     }
 }

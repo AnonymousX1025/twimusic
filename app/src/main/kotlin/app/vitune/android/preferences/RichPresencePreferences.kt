@@ -49,6 +49,7 @@ object ListenTogetherPreferences : GlobalPreferencesHolder() {
     var syncHostVolume by boolean(true)
     var blockedUsers by string("")
     var showQuickAccess by boolean(false)
+    var incognitoInRoom by boolean(true)
 
     var sessionToken by string("")
     var sessionRoomCode by string("")

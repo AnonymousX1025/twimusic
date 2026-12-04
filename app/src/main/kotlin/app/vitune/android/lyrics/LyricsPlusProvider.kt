@@ -316,6 +316,13 @@ object LyricsPlusProvider : LyricsProvider {
             (agentMap.size == 1 && !agentMap.containsKey("v1"))
 
         val sb = StringBuilder(lyrics.size * 128)
+        response.metadata?.songWriters
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { writers ->
+                sb.append("[x-writers:").append(writers.joinToString(", ").replace("]", ")")).append("]\n")
+            }
         var lastWasBg = false
 
         for (line in lyrics) {
@@ -331,12 +338,21 @@ object LyricsPlusProvider : LyricsProvider {
                 else                                 -> line.text.trim()
             }
 
+            val trTag = line.translation?.text?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { "{tr:${it.replace("}", ")")}}" }
+                ?: ""
+            val romanTag = line.transliteration?.text?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { "{roman:${it.replace("}", ")")}}" }
+                ?: ""
+
             // main line
             if (mainText.isNotBlank()) {
                 lastWasBg = false
                 val agentId  = agentMap[line.element?.singer?.lowercase()]
                 val agentTag = if (isMultiAgent && agentId != null) "{agent:$agentId}" else ""
-                sb.appendLrcLine(line.time, agentTag, mainText)
+                sb.appendLrcLine(line.time, agentTag + romanTag + trTag, mainText)
                 if (isWordSync && mainWords.isNotEmpty()) sb.appendWordBlock(mainWords)
             }
 

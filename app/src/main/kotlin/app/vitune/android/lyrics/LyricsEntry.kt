@@ -10,6 +10,7 @@ import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeAlignment
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeSyllable
+import com.mocharealm.accompanist.lyrics.core.model.karaoke.PhoneticSegment
 import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -25,6 +26,7 @@ data class LyricsEntry(
     val text: String,
     val words: List<WordTimestamp>? = null,
     val romanizedTextFlow: MutableStateFlow<String?> = MutableStateFlow(null),
+    val wordRomanizationsFlow: MutableStateFlow<List<String?>?> = MutableStateFlow(null),
     val translatedTextFlow: MutableStateFlow<String?> = MutableStateFlow(null),
     val agent: String? = null,
     val isBackground: Boolean = false
@@ -57,6 +59,8 @@ fun List<LyricsEntry>.toSyncedLyrics(title: String = ""): SyncedLyrics {
 
         val trans = entry.translatedTextFlow.value?.takeIf { it.isNotBlank() }
         val phonetic = entry.romanizedTextFlow.value?.takeIf { it.isNotBlank() }
+        val wordPhonetics = entry.wordRomanizationsFlow.value
+            ?.takeIf { it.size == entry.words?.size }
 
         if (entry.words.isNullOrEmpty()) {
             lines.add(
@@ -80,6 +84,21 @@ fun List<LyricsEntry>.toSyncedLyrics(title: String = ""): SyncedLyrics {
                     end = maxOf(wordStart, (word.endTime * 1000).toInt()),
                 )
             }
+            // Romanization is its own caption line with its own timing: each romanized word fills
+            // across its own width as its source word is sung, rather than being pinned under (and
+            // highlighted at the width of) the original word.
+            var phoneticSegments: List<PhoneticSegment>? = null
+            if (wordPhonetics != null) {
+                val built = ArrayList<PhoneticSegment>(syllables.size)
+                for (index in syllables.indices) {
+                    val text = (wordPhonetics.getOrNull(index)?.takeIf { it.isNotBlank() }
+                        ?: entry.words[index].text).trim()
+                    if (text.none { it.isLetterOrDigit() }) continue
+                    built.add(PhoneticSegment(text, syllables[index].start, syllables[index].end))
+                }
+                if (built.isNotEmpty()) phoneticSegments = built
+            }
+            val linePhonetic = phoneticSegments?.joinToString(" ") { it.text } ?: phonetic
             if (entry.isBackground) {
                 lines.add(
                     KaraokeLine.AccompanimentKaraokeLine(
@@ -88,7 +107,8 @@ fun List<LyricsEntry>.toSyncedLyrics(title: String = ""): SyncedLyrics {
                         alignment = KaraokeAlignment.End,
                         start = startMs,
                         end = endMs,
-                        phonetic = phonetic,
+                        phonetic = linePhonetic,
+                        phoneticSegments = phoneticSegments,
                     )
                 )
             } else {
@@ -99,7 +119,8 @@ fun List<LyricsEntry>.toSyncedLyrics(title: String = ""): SyncedLyrics {
                         alignment = KaraokeAlignment.Start,
                         start = startMs,
                         end = endMs,
-                        phonetic = phonetic,
+                        phonetic = linePhonetic,
+                        phoneticSegments = phoneticSegments,
                     )
                 )
             }

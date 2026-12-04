@@ -17,7 +17,11 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -54,7 +58,7 @@ private const val DEFAULT_BROWSE_ID = "FEmusic_moods_and_genres_category"
 fun MoodList(
     mood: Mood,
     modifier: Modifier = Modifier
-) = Column(modifier = modifier) {
+) {
     val (colorPalette, typography) = LocalAppearance.current
     val windowInsets = LocalPlayerAwareWindowInsets.current
 
@@ -62,11 +66,20 @@ fun MoodList(
     var moodPage by persist<Result<BrowseResult>>(
         tag = "playlist/mood/$browseId${mood.params?.let { "/$it" }.orEmpty()}"
     )
+    var refreshNonce by remember { mutableStateOf(0) }
+    var isRefreshing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        if (moodPage?.isSuccess == true) return@LaunchedEffect
-
-        moodPage = Innertube.browse(BrowseBody(browseId = browseId, params = mood.params))
+    LaunchedEffect(refreshNonce) {
+        val forceRefresh = refreshNonce > 0
+        if (!forceRefresh && moodPage?.isSuccess == true) return@LaunchedEffect
+        if (forceRefresh) isRefreshing = true
+        try {
+            moodPage = withContext(Dispatchers.IO) {
+                Innertube.browse(BrowseBody(browseId = browseId, params = mood.params))
+            }
+        } finally {
+            isRefreshing = false
+        }
     }
 
     val lazyListState = rememberLazyListState()
@@ -84,14 +97,20 @@ fun MoodList(
         .padding(top = 24.dp, bottom = 8.dp)
         .padding(endPaddingValues)
 
-    moodPage?.getOrNull()?.let { moodResult ->
-        LazyColumn(
-            state = lazyListState,
-            contentPadding = contentPadding,
-            modifier = Modifier
-                .background(colorPalette.background0)
-                .fillMaxSize()
-        ) {
+    app.vitune.android.ui.components.themed.PullToRefreshContainer(
+        isRefreshing = isRefreshing,
+        onRefresh = { if (!isRefreshing) refreshNonce++ },
+        modifier = modifier.fillMaxSize()
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            moodPage?.getOrNull()?.let { moodResult ->
+                LazyColumn(
+                    state = lazyListState,
+                    contentPadding = contentPadding,
+                    modifier = Modifier
+                        .background(colorPalette.background0)
+                        .fillMaxSize()
+                ) {
             item(
                 key = "header",
                 contentType = 0
@@ -173,16 +192,18 @@ fun MoodList(
         )
     } ?: ShimmerHost(modifier = Modifier.padding(contentPadding)) {
         HeaderPlaceholder(modifier = Modifier.shimmer())
-        repeat(4) {
-            TextPlaceholder(modifier = sectionTextModifier)
-            Row {
-                repeat(6) {
-                    AlbumItemPlaceholder(
-                        thumbnailSize = Dimensions.thumbnails.album,
-                        alternative = true
-                    )
+            repeat(4) {
+                TextPlaceholder(modifier = sectionTextModifier)
+                Row {
+                    repeat(6) {
+                        AlbumItemPlaceholder(
+                            thumbnailSize = Dimensions.thumbnails.album,
+                            alternative = true
+                        )
+                    }
                 }
             }
+        }
         }
     }
 }

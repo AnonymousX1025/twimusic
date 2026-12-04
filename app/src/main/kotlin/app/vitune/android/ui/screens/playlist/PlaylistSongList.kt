@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -80,18 +81,30 @@ fun PlaylistSongList(
     val menuState = LocalMenuState.current
 
     var playlistPage by persist<Innertube.PlaylistOrAlbumPage?>("playlist/$browseId/playlistPage")
+    var refreshNonce by rememberSaveable { mutableStateOf(0) }
+    var isRefreshing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        if (playlistPage != null && playlistPage?.songsPage?.continuation == null) return@LaunchedEffect
-
-        playlistPage = withContext(Dispatchers.IO) {
-            Innertube
-                .playlistPage(BrowseBody(browseId = browseId, params = params))
-                ?.completed(
-                    maxDepth = maxDepth ?: Int.MAX_VALUE,
-                    shouldDedup = shouldDedup
-                )
-                ?.getOrNull()
+    LaunchedEffect(refreshNonce) {
+        val forceRefresh = refreshNonce > 0
+        if (!forceRefresh && playlistPage != null && playlistPage?.songsPage?.continuation == null) {
+            return@LaunchedEffect
+        }
+        if (forceRefresh) isRefreshing = true
+        try {
+            val fresh = withContext(Dispatchers.IO) {
+                Innertube
+                    .playlistPage(BrowseBody(browseId = browseId, params = params))
+                    ?.completed(
+                        maxDepth = maxDepth ?: Int.MAX_VALUE,
+                        shouldDedup = shouldDedup
+                    )
+                    ?.getOrNull()
+            }
+            if (fresh != null || playlistPage == null) {
+                playlistPage = fresh
+            }
+        } finally {
+            isRefreshing = false
         }
     }
 
@@ -184,7 +197,10 @@ fun PlaylistSongList(
         thumbnailContent = thumbnailContent,
         modifier = modifier
     ) {
-        Box {
+        app.vitune.android.ui.components.themed.PullToRefreshContainer(
+            isRefreshing = isRefreshing,
+            onRefresh = { if (!isRefreshing) refreshNonce++ }
+        ) {
             LazyColumn(
                 state = lazyListState,
                 contentPadding = LocalPlayerAwareWindowInsets.current

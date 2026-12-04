@@ -23,6 +23,8 @@ internal constructor(
     internal val compact: PreparedLine? = null,
     /** Unit correspondence between this geometry and [compact]. */
     internal val binding: LineVariantBinding? = null,
+    /** Timing of [phonetic] when it can sweep on its own; null keeps it a static caption. */
+    internal val phoneticSweep: PhoneticSweep? = null,
 ) {
     internal var visibilityStart: Int = source.start
         private set

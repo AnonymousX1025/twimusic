@@ -28,7 +28,7 @@ fun Slider(
         modifier = modifier,
         steps = steps,
         colors = SliderDefaults.colors(
-            thumbColor = colorPalette.onAccent,
+            thumbColor = colorPalette.accent,
             activeTrackColor = colorPalette.accent,
             inactiveTrackColor = colorPalette.surface.copy(alpha = 0.75f),
             activeTickColor = if (showTicks) colorPalette.surface else Color.Transparent,

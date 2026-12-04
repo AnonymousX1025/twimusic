@@ -642,22 +642,22 @@ fun Player(
         // Wide / Bleed also show covers that have no canvas in their own style, unless the user
         // turned that off: then those covers use the normal cover box.
         val staticUsesCanvasStyle = PlayerPreferences.canvasStyleForStaticCovers
-        val isBleedActive = isFullscreenArtworkStyle && (isCanvasActive || staticUsesCanvasStyle)
-        // When static covers don't use Bleed style, keep the normal cover box visible until the
-        // Bleed canvas video is actually ready, while keeping FullscreenThumbnailBackground composed.
-        val isBleedVisible = isBleedActive && (staticUsesCanvasStyle || isVideoReady)
         val isWideStyle = PlayerPreferences.canvasStyle == PlayerPreferences.CanvasStyle.Wide
 
-        // Wide + "style for covers without canvas": every canvas (also square ones, e.g. when a track
-        // only has a square loop) is shown in the wide style instead of inside the cover box.
-        val wideShowsEveryCanvas = isWideStyle && staticUsesCanvasStyle
-        val shouldShowInCover = !isFullscreenArtworkStyle && !wideShowsEveryCanvas && (
+        // Wide / Bleed + "style for covers without canvas": every canvas (also square ones, e.g.
+        // when a track only has a square loop) is shown in that style instead of inside the cover box.
+        val showsEveryCanvas = (isWideStyle || isFullscreenArtworkStyle) && staticUsesCanvasStyle
+        val shouldShowInCover = !showsEveryCanvas && (
             preferCover || (!artworkSquareVideo.isNullOrBlank() && artworkTallVideo.isNullOrBlank() && canvasVideoUrl == artworkSquareVideo)
         )
 
-        var isSquareCanvas by remember(canvasVideoUrl, shouldShowInCover, wideShowsEveryCanvas) {
+        var isSquareCanvas by remember(canvasVideoUrl, shouldShowInCover, showsEveryCanvas) {
             mutableStateOf(shouldShowInCover)
         }
+        val isBleedActive = isFullscreenArtworkStyle && (staticUsesCanvasStyle || (isCanvasActive && !isSquareCanvas))
+        // When static covers don't use Bleed style, keep the normal cover box visible until the
+        // Bleed canvas video is actually ready, while keeping FullscreenThumbnailBackground composed.
+        val isBleedVisible = isBleedActive && (staticUsesCanvasStyle || isVideoReady)
         var isTallCanvasVideo by remember(canvasVideoUrl, artworkTallVideo, spotifyCanvasUrl) {
             mutableStateOf(
                 !canvasVideoUrl.isNullOrBlank() &&
@@ -784,15 +784,7 @@ fun Player(
             val videoUrl = canvasVideoUrl
             if (!videoUrl.isNullOrBlank()) {
                 Box(
-                    modifier = innerModifier
-                        .fillMaxSize()
-                        .clickable(
-                            enabled = !isShowingLyrics && !isBleedActive,
-                            indication = null,
-                            interactionSource = remember { MutableInteractionSource() }
-                        ) {
-                            isShowingLyrics = !isShowingLyrics
-                        }
+                    modifier = innerModifier.fillMaxSize()
                 ) {
                     BackgroundVideoView(
                         videoUrl = videoUrl,
@@ -807,7 +799,7 @@ fun Player(
                                 // Cover style always keeps the canvas inside the cover square (it is cropped
                                 // to fill it, whatever the video's proportions are).
                                 isSquareCanvas = when {
-                                    isFullscreenArtworkStyle || wideShowsEveryCanvas -> false
+                                    showsEveryCanvas -> false
                                     preferCover -> true
                                     else -> aspectRatio in 0.82f..1.22f
                                 }
@@ -1300,11 +1292,6 @@ fun Player(
                                                 blendMode = BlendMode.DstIn
                                             )
                                         }
-                                        .clickable(
-                                            enabled = !isShowingLyrics,
-                                            indication = null,
-                                            interactionSource = remember { MutableInteractionSource() }
-                                        ) { isShowingLyrics = true }
                                 ) {
                                     Crossfade(
                                         targetState = mediaItem?.mediaMetadata?.artworkUri,
@@ -1357,6 +1344,23 @@ fun Player(
                                 ) {
                                     canvasContent(Modifier.fillMaxSize(), null)
                                 }
+                            }
+
+                            if ((isWideLandscapeLayer || (isCanvasActive && !isSquareCanvas)) && !isShowingLyrics) {
+                                FullscreenArtworkOverlay(
+                                    binder = binder,
+                                    isShowingLyrics = isShowingLyrics,
+                                    onShowLyrics = { isShowingLyrics = it },
+                                    isShowingStatsForNerds = isShowingStatsForNerds,
+                                    onShowStatsForNerds = { isShowingStatsForNerds = it },
+                                    likedAt = likedAt,
+                                    setLikedAt = { likedAt = it },
+                                    nestedScrollConnection = layoutState.preUpPostDownNestedScrollConnection,
+                                    isShowingLyricsDialog = isShowingLyricsDialog,
+                                    onShowLyricsDialog = { isShowingLyricsDialog = true },
+                                    onEnterPip = { pipHandler.enterPictureInPictureMode() },
+                                    modifier = Modifier.fillMaxSize()
+                                )
                             }
                         }
 
@@ -1471,7 +1475,7 @@ fun Player(
                             }
                         }
 
-                        if (isBleedVisible && !isShowingLyrics) {
+                        if ((isBleedVisible || isWideReady) && !isShowingLyrics) {
                             // Gesture surface above the (now invisible) cover box.
                             FullscreenArtworkOverlay(
                                 binder = binder,
@@ -1889,8 +1893,16 @@ private fun FullscreenArtworkOverlay(
                 onPinch = { onEnterPip() }
             )
             .onSwipe(
-                onSwipeLeft = { binder?.player?.forceSeekToNext() },
-                onSwipeRight = { binder?.player?.forceSeekToPrevious(seekToStart = false) }
+                onSwipeLeft = {
+                    if (binder?.listenTogether?.isGuestPlaybackLocked != true) {
+                        binder?.player?.forceSeekToNext()
+                    }
+                },
+                onSwipeRight = {
+                    if (binder?.listenTogether?.isGuestPlaybackLocked != true) {
+                        binder?.player?.forceSeekToPrevious(seekToStart = false)
+                    }
+                }
             )
             .pointerInput(isShowingLyrics, isShowingStatsForNerds) {
                 if (!isShowingLyrics) {

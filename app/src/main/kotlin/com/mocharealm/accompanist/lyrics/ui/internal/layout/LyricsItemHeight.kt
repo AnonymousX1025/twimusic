@@ -1,5 +1,6 @@
 package com.mocharealm.accompanist.lyrics.ui.internal.layout
 
+import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 import com.mocharealm.accompanist.lyrics.ui.preparation.PreparedLine
 import com.mocharealm.accompanist.lyrics.ui.internal.playback.LyricsPlaybackState
 
@@ -11,7 +12,8 @@ internal fun PreparedLine.settledHeight(
     anticipateAccompaniment: Boolean = false,
     nested: Boolean = false,
 ): Float {
-    if (nested && !playback.line(this).visible.value && !anticipateAccompaniment) return 0f
+    val isAccompaniment = nested || source is KaraokeLine.AccompanimentKaraokeLine
+    if (isAccompaniment && !playback.line(this).visible.value && !anticipateAccompaniment) return 0f
     // Hidden pronunciation falls back to the compact geometry, so heights follow its rows too.
     val geometry = variant(phoneticShown)
     var extent = geometry.height + if (nested) 16f * density else 0f

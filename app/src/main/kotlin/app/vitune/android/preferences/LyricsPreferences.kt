@@ -44,6 +44,9 @@ object LyricsPreferences : GlobalPreferencesHolder() {
     var enableZemer by boolean(true)
 
     var lyricsPrioritizeSyncAccuracy by boolean(true)
+    var lyricsPreloadCount by int(1)
+    var lyricsPreloadAt75Percent by boolean(true)
+    var lyricsPreloadWifiOnly by boolean(true)
     var lyricsProviderOrder by string(
         "BetterLyrics,LrcRed,Paxsenix,BiniLyrics,YouLyPlus,Unison,Musixmatch,LrcLib,KuGou,Spotify,YouTubeSubtitle,YouTube,LyricsPlus,Zemer"
     )

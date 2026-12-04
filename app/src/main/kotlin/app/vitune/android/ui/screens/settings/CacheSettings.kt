@@ -122,6 +122,18 @@ fun CacheSettings() = with(DataPreferences) {
                     isChecked = PlayerPreferences.pauseCache,
                     onCheckedChange = { PlayerPreferences.pauseCache = it }
                 )
+                SwitchSettingsEntry(
+                    title = stringResource(R.string.pre_cache_artwork),
+                    text = stringResource(R.string.pre_cache_artwork_description),
+                    isChecked = DataPreferences.preCacheArtwork,
+                    onCheckedChange = { DataPreferences.preCacheArtwork = it }
+                )
+                SwitchSettingsEntry(
+                    title = stringResource(R.string.pre_cache_lyrics),
+                    text = stringResource(R.string.pre_cache_lyrics_description),
+                    isChecked = DataPreferences.preCacheLyrics,
+                    onCheckedChange = { DataPreferences.preCacheLyrics = it }
+                )
             }
         }
     }

@@ -22,9 +22,11 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.content.FileProvider
 import app.vitune.android.BuildConfig
+import app.vitune.core.data.utils.Version
 import app.vitune.core.data.utils.version
 import app.vitune.providers.github.GitHub
 import app.vitune.providers.github.models.Release
+import app.vitune.providers.github.requests.latestRelease
 import app.vitune.providers.github.requests.releases
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -39,6 +41,18 @@ object AppUpdater {
     const val REPO_OWNER = "twixxty"
     const val REPO_NAME = "twimusic"
 
+    private fun Release.isValidNewerUpdate(
+        currentVersion: Version,
+        contentType: String
+    ): Boolean =
+        !draft &&
+            !preRelease &&
+            tag.version > currentVersion &&
+            assets.any { asset ->
+                (asset.contentType == contentType || asset.name.endsWith(".apk", ignoreCase = true)) &&
+                    asset.state == Release.Asset.State.Uploaded
+            }
+
     /**
      * Queries GitHub for releases and returns the latest Release if it is newer than the current version.
      */
@@ -48,18 +62,15 @@ object AppUpdater {
         contentType: String = "application/vnd.android.package-archive"
     ): Result<Release?> = withContext(Dispatchers.IO) {
         val currentVersion = currentVersionName.version
+        val directLatest = GitHub.latestRelease(owner = repoOwner, repo = repoName)
+            ?.getOrNull()
+            ?.takeIf { it.isValidNewerUpdate(currentVersion, contentType) }
+        if (directLatest != null) return@withContext Result.success(directLatest)
+
         GitHub.releases(owner = repoOwner, repo = repoName)?.mapCatching { releases ->
             releases
                 .sortedByDescending { it.publishedAt }
-                .firstOrNull { release ->
-                    !release.draft &&
-                        !release.preRelease &&
-                        release.tag.version > currentVersion &&
-                        release.assets.any { asset ->
-                            (asset.contentType == contentType || asset.name.endsWith(".apk", ignoreCase = true)) &&
-                                asset.state == Release.Asset.State.Uploaded
-                        }
-                }
+                .firstOrNull { it.isValidNewerUpdate(currentVersion, contentType) }
         } ?: Result.failure(Exception("Failed to fetch releases from GitHub"))
     }
 

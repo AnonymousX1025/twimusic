@@ -20,12 +20,39 @@ import timber.log.Timber
 
 object LyricsHelper {
     private const val MAX_TIMEOUT_MS = 15000L
-    private const val MAX_CACHE_SIZE = 20
+    private const val MAX_CACHE_SIZE = 32
 
     private val cache = LruCache<String, LyricsWithProvider>(MAX_CACHE_SIZE)
     private val helperScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeFetches = mutableMapOf<String, Deferred<LyricsWithProvider>>()
     private val fetchesMutex = Mutex()
+
+    fun isCached(videoId: String): Boolean = cache.get(videoId) != null
+
+    suspend fun preloadLyrics(
+        context: Context,
+        videoId: String,
+        title: String,
+        artist: String,
+        durationSeconds: Int,
+        album: String? = null
+    ) {
+        if (videoId.isBlank() || cache.get(videoId) != null) return
+        try {
+            getLyrics(
+                context = context,
+                videoId = videoId,
+                title = title,
+                artist = artist,
+                durationSeconds = durationSeconds,
+                album = album
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.tag("LyricsHelper").d("Preload failed for $videoId: ${e.message}")
+        }
+    }
 
     fun resolveLyricsProviders(): List<LyricsProvider> {
         val providerOrder = when (LyricsPreferences.lyricsPriorityMode) {
@@ -76,7 +103,12 @@ object LyricsHelper {
                                     if (rawLyrics.isNotBlank()) {
                                         val filtered = LyricsUtils.filterLyricsCreditLines(rawLyrics)
                                         if (filtered.isNotBlank()) {
-                                            channel.send(Triple(index, provider.name, filtered))
+                                            val tagged = if (LyricsUtils.extractMetadata(filtered).provider != null) {
+                                                filtered
+                                            } else {
+                                                "[x-provider:${provider.name.replace("]", ")")}]\n$filtered"
+                                            }
+                                            channel.send(Triple(index, provider.name, tagged))
                                         }
                                     }
                                 }.onFailure { e ->
@@ -205,7 +237,12 @@ object LyricsHelper {
                     if (rawLyrics.isNotBlank()) {
                         val filtered = LyricsUtils.filterLyricsCreditLines(rawLyrics)
                         if (filtered.isNotBlank()) {
-                            callback(LyricsWithProvider(filtered, provider.name))
+                            val tagged = if (LyricsUtils.extractMetadata(filtered).provider != null) {
+                                filtered
+                            } else {
+                                "[x-provider:${provider.name.replace("]", ")")}]\n$filtered"
+                            }
+                            callback(LyricsWithProvider(tagged, provider.name))
                         }
                     }
                 }

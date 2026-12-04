@@ -155,10 +155,14 @@ fun Thumbnail(
         },
         modifier = modifier.onSwipe(
             onSwipeLeft = {
-                binder?.player?.forceSeekToNext()
+                if (binder?.listenTogether?.isGuestPlaybackLocked != true) {
+                    binder?.player?.forceSeekToNext()
+                }
             },
             onSwipeRight = {
-                binder?.player?.forceSeekToPrevious(seekToStart = false)
+                if (binder?.listenTogether?.isGuestPlaybackLocked != true) {
+                    binder?.player?.forceSeekToPrevious(seekToStart = false)
+                }
             }
         ),
         contentAlignment = Alignment.Center,

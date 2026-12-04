@@ -21,10 +21,11 @@ private val revealBlurCache = HashMap<Float, Array<RenderEffect?>>()
 private fun revealBlurEffects(density: Float): Array<RenderEffect?> =
     synchronized(revealBlurCache) {
         revealBlurCache.getOrPut(density) {
-            Array<RenderEffect?>(65) {
-                if (it == 0) null
-                else BlurEffect(8f * density * it / 64f, 8f * density * it / 64f, TileMode.Decal)
+            val steps = Array<RenderEffect?>(17) { step ->
+                if (step == 0) null
+                else BlurEffect(8f * density * step / 16f, 8f * density * step / 16f, TileMode.Decal)
             }
+            Array(65) { i -> steps[(i + 2) / 4] }
         }
     }
 

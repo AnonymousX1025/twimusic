@@ -121,7 +121,8 @@ private const val ROOM_CODE_LENGTH = 8
 @Composable
 fun ListenTogetherScreen(
     onBack: () -> Unit,
-    initialRoomCode: String? = null
+    initialRoomCode: String? = null,
+    showBackButton: Boolean = true
 ) {
     val context = LocalContext.current
     val binder = LocalPlayerServiceBinder.current
@@ -150,12 +151,14 @@ fun ListenTogetherScreen(
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .fillMaxWidth()
             ) {
-                IconButton(
-                    onClick = onBack,
-                    icon = R.drawable.chevron_back,
-                    color = colorPalette.text
-                )
-                Spacer(Modifier.width(8.dp))
+                if (showBackButton) {
+                    IconButton(
+                        onClick = onBack,
+                        icon = R.drawable.chevron_back,
+                        color = colorPalette.text
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
                 BasicText(
                     text = stringResource(R.string.listen_together),
                     style = typography.xxl.bold.copy(color = colorPalette.text)
@@ -239,17 +242,19 @@ fun ListenTogetherScreen(
         Spacer(Modifier.height(8.dp))
 
         // Top app bar back button
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = onBack,
-                icon = R.drawable.chevron_back,
-                color = colorPalette.text
-            )
+        if (showBackButton) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    icon = R.drawable.chevron_back,
+                    color = colorPalette.text
+                )
+            }
         }
 
         // Header matching Screenshots 2 & 3

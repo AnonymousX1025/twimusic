@@ -57,7 +57,8 @@ fun appearance(
     fontFamily: BuiltInFontFamily,
     applyFontPadding: Boolean,
     thumbnailRoundness: Dp,
-    isSystemInDarkTheme: Boolean = isSystemInDarkTheme()
+    isSystemInDarkTheme: Boolean = isSystemInDarkTheme(),
+    monochrome: Boolean = false
 ): Appearance {
     val isDark = remember(mode, isSystemInDarkTheme) {
         mode == ColorMode.Dark || (mode == ColorMode.System && isSystemInDarkTheme)
@@ -68,14 +69,16 @@ fun appearance(
         darkness,
         isDark,
         materialAccentColor,
-        sampleBitmap
+        sampleBitmap,
+        monochrome
     ) {
         colorPaletteOf(
             source = source,
             darkness = darkness,
             isDark = isDark,
             materialAccentColor = materialAccentColor,
-            sampleBitmap = sampleBitmap
+            sampleBitmap = sampleBitmap,
+            monochrome = monochrome
         )
     }
 

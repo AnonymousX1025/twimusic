@@ -30,6 +30,9 @@ internal class RowPaints(private val color: Color) {
             }
         }
     val blurEffects: Array<RenderEffect?> get() = SharedGlowBlurEffects
-    val phoneticColor = color
+    val phoneticColor = color.copy(alpha = color.alpha * 0.45f)
+    /** Timed romanization matches the main lyrics: unlit is as dim as unsung text, lit is full. */
+    val phoneticUnlitColor = color.copy(alpha = color.alpha * FocusedRowUnlitAlpha)
+    val phoneticLitColor = color
     val debugStroke = Stroke(1f)
 }

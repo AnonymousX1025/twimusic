@@ -167,11 +167,12 @@ fun SeekBar(
                 position = scrubbingPosition ?: position,
                 duration = media.duration,
                 isPlaying = isActive,
+                enabled = !isGuestLocked,
                 color = color,
                 backgroundColor = backgroundColor,
                 showDuration = alwaysShowDuration || scrubbingPosition != null,
                 onSeek = { targetMs ->
-                    binder.player.seekTo(targetMs)
+                    if (!isGuestLocked) binder.player.seekTo(targetMs)
                 },
                 modifier = modifier
             )
@@ -182,11 +183,12 @@ fun SeekBar(
                 position = scrubbingPosition ?: position,
                 duration = media.duration,
                 isPlaying = isActive,
+                enabled = !isGuestLocked,
                 color = color,
                 backgroundColor = backgroundColor,
                 showDuration = alwaysShowDuration || scrubbingPosition != null,
                 onSeek = { targetMs ->
-                    binder.player.seekTo(targetMs)
+                    if (!isGuestLocked) binder.player.seekTo(targetMs)
                 },
                 modifier = modifier
             )
@@ -204,19 +206,26 @@ private fun SquigglySeekBarBody(
     showDuration: Boolean,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) = Column {
-    var localPosition by remember(position) { mutableFloatStateOf(position.toFloat()) }
+    // The player position ticks every 500 ms. Keying the dragged value on it (as this used to)
+    // reset the thumb to live playback mid-drag, so releasing "seeked" to where the song already
+    // was. The drag value is now separate and only wins while the finger is down.
+    var dragValue by remember { mutableStateOf<Float?>(null) }
+    val localPosition = dragValue ?: position.toFloat()
 
     SquigglySlider(
         value = localPosition,
         onValueChange = {
-            localPosition = it
+            dragValue = it
             PlayerScrubState.isScrubbing = true
         },
         onValueChangeFinished = {
             PlayerScrubState.isScrubbing = false
-            onSeek(localPosition.toLong())
+            dragValue?.let { onSeek(it.toLong()) }
+            dragValue = null
         },
+        enabled = enabled,
         valueRange = 0f..duration.toFloat().coerceAtLeast(1f),
         activeColor = color,
         inactiveColor = backgroundColor.copy(alpha = 0.35f),
@@ -241,19 +250,26 @@ private fun TaperedWaveSeekBarBody(
     showDuration: Boolean,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) = Column {
-    var localPosition by remember(position) { mutableFloatStateOf(position.toFloat()) }
+    // The player position ticks every 500 ms. Keying the dragged value on it (as this used to)
+    // reset the thumb to live playback mid-drag, so releasing "seeked" to where the song already
+    // was. The drag value is now separate and only wins while the finger is down.
+    var dragValue by remember { mutableStateOf<Float?>(null) }
+    val localPosition = dragValue ?: position.toFloat()
 
     TaperedWaveSlider(
         value = localPosition,
         onValueChange = {
-            localPosition = it
+            dragValue = it
             PlayerScrubState.isScrubbing = true
         },
         onValueChangeFinished = {
             PlayerScrubState.isScrubbing = false
-            onSeek(localPosition.toLong())
+            dragValue?.let { onSeek(it.toLong()) }
+            dragValue = null
         },
+        enabled = enabled,
         valueRange = 0f..duration.toFloat().coerceAtLeast(1f),
         activeColor = color,
         inactiveColor = backgroundColor.copy(alpha = 0.35f),

@@ -3011,6 +3011,21 @@ object YouTube {
                 ?.joinToString(separator = "") { it.text }
         }
 
+    suspend fun lyricsWithCredit(endpoint: BrowseEndpoint): Result<Pair<String, String?>?> =
+        runCatching {
+            val shelf = innerTube.browse(WEB_REMIX, endpoint.browseId, endpoint.params)
+                .body<BrowseResponse>()
+                .contents
+                ?.sectionListRenderer
+                ?.contents
+                ?.firstOrNull { it.musicDescriptionShelfRenderer != null }
+                ?.musicDescriptionShelfRenderer
+            val text = shelf?.description?.runs?.joinToString(separator = "") { it.text }
+                ?: return@runCatching null
+            val credit = shelf.footer?.runs?.joinToString(separator = "") { it.text }?.trim()?.takeIf { it.isNotEmpty() }
+            text to credit
+        }
+
     suspend fun related(endpoint: BrowseEndpoint): Result<RelatedPage> =
         runCatching {
             val response = innerTube.browse(WEB_REMIX, endpoint.browseId).body<BrowseResponse>()

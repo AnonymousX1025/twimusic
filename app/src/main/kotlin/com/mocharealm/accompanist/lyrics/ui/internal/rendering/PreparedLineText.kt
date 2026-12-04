@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
@@ -27,6 +28,7 @@ import com.mocharealm.accompanist.lyrics.ui.internal.diagnostics.setLyricsTraceC
 import com.mocharealm.accompanist.lyrics.ui.internal.playback.LyricsPlaybackState
 import com.mocharealm.accompanist.lyrics.ui.preparation.LineVariantBinding
 import com.mocharealm.accompanist.lyrics.ui.preparation.PreparedLine
+import com.mocharealm.accompanist.lyrics.ui.preparation.PhoneticSweep
 import com.mocharealm.accompanist.lyrics.ui.preparation.PreparedRow
 
 /** Everything a band needs that does not depend on which variant owns it. */
@@ -262,6 +264,33 @@ internal fun PreparedLineText(
                     }
                 )
             }
+            prepared.phonetic?.let { layout ->
+                val sweep = prepared.phoneticSweep
+                LyricsReveal(showPhonetic, keepContent = true) {
+                    if (sweep != null)
+                        Box(
+                            Modifier.size(
+                                with(density) { layout.size.width.toDp() },
+                                with(density) { layout.size.height.toDp() },
+                            ).drawWithCache {
+                                val litRight = FloatArray(layout.lineCount)
+                                onDrawBehind {
+                                    drawPhoneticSweep(
+                                        layout, sweep, lineTime(env, prepared), env.paints, litRight,
+                                    )
+                                }
+                            }
+                        )
+                    else Canvas(
+                        Modifier.size(
+                            with(density) { layout.size.width.toDp() },
+                            with(density) { layout.size.height.toDp() },
+                        )
+                    ) {
+                        drawText(layout, paints.phoneticColor)
+                    }
+                }
+            }
             prepared.translation?.let { layout ->
                 LyricsReveal(showTranslation, keepContent = true) {
                     Canvas(
@@ -274,18 +303,6 @@ internal fun PreparedLineText(
                             layout,
                             activeColor.copy(alpha = activeColor.alpha * FocusedRowUnlitAlpha),
                         )
-                    }
-                }
-            }
-            prepared.phonetic?.let { layout ->
-                LyricsReveal(showPhonetic, keepContent = true) {
-                    Canvas(
-                        Modifier.size(
-                            with(density) { layout.size.width.toDp() },
-                            with(density) { layout.size.height.toDp() },
-                        )
-                    ) {
-                        drawText(layout, paints.phoneticColor)
                     }
                 }
             }
@@ -414,6 +431,83 @@ private fun BandCaption(
                 }
             )
             if (followingGap > 0f) Spacer(Modifier.height(with(density) { followingGap.toDp() }))
+        }
+    }
+}
+
+/**
+ * Playback time for a whole line. The clock is read (and so the caption redrawn each frame) only
+ * while one of the line's rows is animating or the line is between rows; otherwise the frozen
+ * Int.MIN_VALUE / Int.MAX_VALUE of an unstarted / finished line is used.
+ */
+private fun lineTime(env: BandRenderEnv, line: PreparedLine): Int {
+    var low = Int.MAX_VALUE
+    var high = Int.MIN_VALUE
+    for (row in line.rows) {
+        val state = env.playback.row(row)
+        if (state.isAnimating.value) return env.currentTimeProvider()
+        val time = state.time.intValue
+        if (time < low) low = time
+        if (time > high) high = time
+    }
+    return if (low == high) low else env.currentTimeProvider()
+}
+
+/**
+ * Draws the romanized caption dimmed, then re-draws it lit up to the sweep frontier. Each timed
+ * segment fills across its own width in the caption. Because captions read left to right and
+ * segments are in time order, the lit part of every caption line is one clip from its left edge to
+ * the frontier, so at most `lineCount` extra draws happen per frame.
+ */
+private fun DrawScope.drawPhoneticSweep(
+    layout: TextLayoutResult,
+    sweep: PhoneticSweep,
+    time: Int,
+    paints: RowPaints,
+    litRight: FloatArray,
+) {
+    if (time == Int.MAX_VALUE) {
+        drawText(layout, paints.phoneticLitColor)
+        return
+    }
+    drawText(layout, paints.phoneticUnlitColor)
+    if (time == Int.MIN_VALUE) return
+    litRight.fill(-1f)
+    for (segment in 0 until sweep.count) {
+        val start = sweep.starts[segment]
+        if (time < start) continue
+        val end = sweep.ends[segment]
+        val from = sweep.pieceFrom[segment]
+        val to = sweep.pieceFrom[segment + 1]
+        if (time >= end) {
+            for (piece in from until to) {
+                val line = sweep.pieceLine[piece]
+                litRight[line] = maxOf(litRight[line], sweep.pieceRight[piece])
+            }
+        } else {
+            var total = 0f
+            for (piece in from until to) total += sweep.pieceRight[piece] - sweep.pieceLeft[piece]
+            var remaining = total * (time - start) / (end - start)
+            for (piece in from until to) {
+                val left = sweep.pieceLeft[piece]
+                val take = minOf(sweep.pieceRight[piece] - left, remaining)
+                if (take <= 0f) break
+                val line = sweep.pieceLine[piece]
+                litRight[line] = maxOf(litRight[line], left + take)
+                remaining -= take
+            }
+        }
+    }
+    for (line in litRight.indices) {
+        val right = litRight[line]
+        if (right < 0f) continue
+        clipRect(
+            left = layout.getLineLeft(line),
+            top = layout.getLineTop(line),
+            right = right,
+            bottom = layout.getLineBottom(line),
+        ) {
+            drawText(layout, paints.phoneticLitColor)
         }
     }
 }

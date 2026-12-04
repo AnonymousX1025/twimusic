@@ -32,6 +32,14 @@ object AppearancePreferences : GlobalPreferencesHolder() {
                 Classic -> R.drawable.ic_launcher_classic_foreground
                 ViMusic -> R.drawable.ic_launcher_vimusic_foreground
             }
+
+        val monochromeIconDrawableRes: Int
+            get() = when (this) {
+                Headphones -> R.drawable.ic_launcher_headphones_monochrome
+                New -> R.drawable.ic_launcher_monochrome
+                Classic -> R.drawable.ic_launcher_classic_monochrome
+                ViMusic -> R.drawable.ic_launcher_vimusic_foreground
+            }
     }
 
     enum class ThemeMode {

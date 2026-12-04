@@ -60,6 +60,7 @@ import app.vitune.android.R
 import app.vitune.android.preferences.DiscordPreferences
 import app.vitune.android.preferences.ListenTogetherPreferences
 import app.vitune.android.ui.screens.listenTogetherRoute
+import app.vitune.android.ui.screens.settingsRoute
 import app.vitune.android.ui.screens.settings.SwitchSettingsEntry
 import app.vitune.android.utils.center
 import app.vitune.android.utils.color
@@ -290,7 +291,45 @@ inline fun NavigationRail(
                                 else it
                             }
                             .clip(CircleShape)
-                            .clickable { listenTogetherRoute.global() }
+                            .combinedClickable(
+                                onClick = { listenTogetherRoute.global() },
+                                onLongClick = {
+                                    app.vitune.android.ui.screens.settings.SettingsNavigation.pendingTabIndex = 7
+                                    settingsRoute.global()
+                                }
+                            )
+                            .padding(all = 12.dp)
+                            .size(22.dp)
+                    )
+                }
+
+                if (app.vitune.android.preferences.DataPreferences.showIncognitoQuickToggle ||
+                    app.vitune.android.preferences.DataPreferences.incognitoMode
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ms_incognito),
+                        contentDescription = stringResource(R.string.incognito_mode),
+                        colorFilter = ColorFilter.tint(
+                            if (app.vitune.android.preferences.DataPreferences.incognitoMode) colorPalette.accent
+                            else colorPalette.textDisabled
+                        ),
+                        modifier = Modifier
+                            .let {
+                                if (isExpressive) it.background(colorPalette.background1, CircleShape)
+                                else it
+                            }
+                            .clip(CircleShape)
+                            .combinedClickable(
+                                onClick = {
+                                    app.vitune.android.preferences.DataPreferences.incognitoAutoActivated = false
+                                    app.vitune.android.preferences.DataPreferences.incognitoMode =
+                                        !app.vitune.android.preferences.DataPreferences.incognitoMode
+                                },
+                                onLongClick = {
+                                    app.vitune.android.ui.screens.settings.SettingsNavigation.pendingTabIndex = 4
+                                    settingsRoute.global()
+                                }
+                            )
                             .padding(all = 12.dp)
                             .size(22.dp)
                     )
@@ -310,9 +349,15 @@ inline fun NavigationRail(
                                 else it
                             }
                             .clip(CircleShape)
-                            .clickable {
-                                DiscordPreferences.enabled = !DiscordPreferences.enabled
-                            }
+                            .combinedClickable(
+                                onClick = {
+                                    DiscordPreferences.enabled = !DiscordPreferences.enabled
+                                },
+                                onLongClick = {
+                                    app.vitune.android.ui.screens.settings.SettingsNavigation.pendingTabIndex = 8
+                                    settingsRoute.global()
+                                }
+                            )
                             .padding(all = 12.dp)
                             .size(22.dp)
                     )

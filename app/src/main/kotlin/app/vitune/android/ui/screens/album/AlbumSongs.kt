@@ -52,7 +52,9 @@ fun AlbumSongs(
     ) -> Unit,
     thumbnailContent: @Composable () -> Unit,
     modifier: Modifier = Modifier,
-    afterHeaderContent: (@Composable () -> Unit)? = null
+    afterHeaderContent: (@Composable () -> Unit)? = null,
+    isRefreshing: Boolean = false,
+    onRefresh: (() -> Unit)? = null
 ) = LayoutWithAdaptiveThumbnail(
     thumbnailContent = thumbnailContent,
     modifier = modifier
@@ -64,7 +66,7 @@ fun AlbumSongs(
 
     val [currentMediaId, playing] = playingSong(binder)
 
-    Box {
+    val body: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {
         LazyColumn(
             state = lazyListState,
             contentPadding = LocalPlayerAwareWindowInsets.current
@@ -155,5 +157,15 @@ fun AlbumSongs(
                 }
             }
         )
+    }
+
+    if (onRefresh != null) {
+        app.vitune.android.ui.components.themed.PullToRefreshContainer(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            content = body
+        )
+    } else {
+        Box(content = body)
     }
 }

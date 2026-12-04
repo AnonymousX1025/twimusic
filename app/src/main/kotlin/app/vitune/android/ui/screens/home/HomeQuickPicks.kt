@@ -376,6 +376,8 @@ fun QuickPicks(
 
     var trending by persist<Song?>("home/trending")
     var dynamicSectionsResult by persist<Result<List<DynamicHomeSection>?>?>(tag = "home/dynamicSectionsResult")
+    var refreshNonce by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0) }
+    var isRefreshing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
 
     val quickPicksTitle = stringResource(R.string.quick_picks)
     val relatedAlbumsTitle = stringResource(R.string.related_albums)
@@ -406,106 +408,114 @@ fun QuickPicks(
         }
     }
 
-    LaunchedEffect(DataPreferences.quickPicksSource, AccountPreferences.isLoggedIn) {
-        if (
-            DataPreferences.shouldCacheQuickPicks && !DataPreferences.cachedQuickPicks.let {
-                it.albums.isNullOrEmpty() &&
-                    it.artists.isNullOrEmpty() &&
-                    it.playlists.isNullOrEmpty() &&
-                    it.songs.isNullOrEmpty()
-            } && dynamicSectionsResult == null
-        ) {
-            dynamicSectionsResult = Result.success(
-                relatedPageToSections(
-                    related = DataPreferences.cachedQuickPicks,
+    LaunchedEffect(DataPreferences.quickPicksSource, AccountPreferences.isLoggedIn, refreshNonce) {
+        val isManualRefresh = refreshNonce > 0
+        if (isManualRefresh) isRefreshing = true
+        try {
+            if (
+                !isManualRefresh &&
+                DataPreferences.shouldCacheQuickPicks && !DataPreferences.cachedQuickPicks.let {
+                    it.albums.isNullOrEmpty() &&
+                        it.artists.isNullOrEmpty() &&
+                        it.playlists.isNullOrEmpty() &&
+                        it.songs.isNullOrEmpty()
+                } && dynamicSectionsResult == null
+            ) {
+                dynamicSectionsResult = Result.success(
+                    relatedPageToSections(
+                        related = DataPreferences.cachedQuickPicks,
+                        quickPicksTitle = quickPicksTitle,
+                        relatedAlbumsTitle = relatedAlbumsTitle,
+                        similarArtistsTitle = similarArtistsTitle,
+                        recommendedPlaylistsTitle = recommendedPlaylistsTitle
+                    )
+                )
+            }
+
+            // Logged in: merge YouTube home shelves (e.g. "Because you listened to ...") below
+            // Quick picks / Related albums / Similar artists / Recommended playlists so they are not removed.
+            if (AccountPreferences.isLoggedIn) {
+                val homeSections = fetchYouTubeMusicHomeSections()
+                if (!homeSections.isNullOrEmpty()) {
+                    val existing = if (isManualRefresh) emptyList() else dynamicSectionsResult?.getOrNull().orEmpty()
+                    val hasRelatedShelves = existing.any { it.id == "related_albums" } &&
+                        existing.any { it.id == "related_artists" }
+                    val baseSections = if (hasRelatedShelves) {
+                        existing
+                    } else {
+                        val topSeed = withContext(Dispatchers.IO) {
+                            Database.trending().firstOrNull()?.firstOrNull()
+                                ?: Database.events().firstOrNull()?.firstOrNull()?.song
+                        }
+                        trending = topSeed
+                        val related = withContext(Dispatchers.IO) {
+                            runCatching {
+                                Innertube.relatedPage(
+                                    body = NextBody(videoId = topSeed?.id ?: "J7p4bzqLvCw")
+                                )?.getOrNull()
+                            }.getOrNull()
+                        }
+                        val fetchedBase = if (related != null) {
+                            relatedPageToSections(
+                                related = related,
+                                quickPicksTitle = quickPicksTitle,
+                                relatedAlbumsTitle = relatedAlbumsTitle,
+                                similarArtistsTitle = similarArtistsTitle,
+                                recommendedPlaylistsTitle = recommendedPlaylistsTitle
+                            )
+                        } else emptyList()
+                        (existing + fetchedBase).distinctBy { it.id }
+                    }
+                    val baseTitles = baseSections.map { it.title.lowercase() }.toSet()
+                    val extraSections = homeSections.filterNot { it.title.lowercase() in baseTitles }
+                    dynamicSectionsResult = Result.success((baseSections + extraSections).distinctBy { it.id })
+                    return@LaunchedEffect
+                }
+            }
+
+            // Logged out (or the home request failed): build the page from what the user actually
+            // listens to - Quick picks are the related songs of their top / latest songs, and the
+            // shelves below are "because you listened to ..." rows. The anonymous YT home is just
+            // generic regional charts, so it is not used.
+            val seedsFlow = kotlinx.coroutines.flow.combine(
+                Database.trending(),
+                Database.events()
+            ) { top, events ->
+                val recent = events.mapNotNull { it.song }.distinctBy { it.id }.take(3)
+                val ordered =
+                    if (DataPreferences.quickPicksSource == DataPreferences.QuickPicksSource.Trending) top + recent
+                    else recent + top
+                ordered.distinctBy { it.id }.take(3)
+            }.distinctUntilChanged { old, new -> old.map { it.id } == new.map { it.id } }
+
+            seedsFlow.collect { seeds ->
+                val sections = buildPersonalisedSections(
+                    seeds = seeds,
                     quickPicksTitle = quickPicksTitle,
                     relatedAlbumsTitle = relatedAlbumsTitle,
                     similarArtistsTitle = similarArtistsTitle,
                     recommendedPlaylistsTitle = recommendedPlaylistsTitle
                 )
-            )
-        }
-
-        // Logged in: merge YouTube home shelves (e.g. "Because you listened to ...") below
-        // Quick picks / Related albums / Similar artists / Recommended playlists so they are not removed.
-        if (AccountPreferences.isLoggedIn) {
-            val homeSections = fetchYouTubeMusicHomeSections()
-            if (!homeSections.isNullOrEmpty()) {
-                val existing = dynamicSectionsResult?.getOrNull().orEmpty()
-                val hasRelatedShelves = existing.any { it.id == "related_albums" } &&
-                    existing.any { it.id == "related_artists" }
-                val baseSections = if (hasRelatedShelves) {
-                    existing
-                } else {
-                    val topSeed = withContext(Dispatchers.IO) {
-                        Database.trending().firstOrNull()?.firstOrNull()
-                            ?: Database.events().firstOrNull()?.firstOrNull()?.song
+                if (!sections.isNullOrEmpty()) {
+                    val previous = if (isManualRefresh) emptyList() else dynamicSectionsResult?.getOrNull().orEmpty()
+                    val sectionIds = sections.map { it.id }.toSet()
+                    val preservedRelated = previous.filter {
+                        it.id in setOf("related_albums", "related_artists", "related_playlists") &&
+                            it.id !in sectionIds
                     }
-                    trending = topSeed
-                    val related = withContext(Dispatchers.IO) {
-                        runCatching {
-                            Innertube.relatedPage(
-                                body = NextBody(videoId = topSeed?.id ?: "J7p4bzqLvCw")
-                            )?.getOrNull()
-                        }.getOrNull()
+                    val mergedSections = if (preservedRelated.isEmpty()) {
+                        sections
+                    } else {
+                        val (head, tail) = sections.partition { !it.id.startsWith("because_") }
+                        head + preservedRelated + tail
                     }
-                    val fetchedBase = if (related != null) {
-                        relatedPageToSections(
-                            related = related,
-                            quickPicksTitle = quickPicksTitle,
-                            relatedAlbumsTitle = relatedAlbumsTitle,
-                            similarArtistsTitle = similarArtistsTitle,
-                            recommendedPlaylistsTitle = recommendedPlaylistsTitle
-                        )
-                    } else emptyList()
-                    (existing + fetchedBase).distinctBy { it.id }
+                    dynamicSectionsResult = Result.success(mergedSections)
                 }
-                val baseTitles = baseSections.map { it.title.lowercase() }.toSet()
-                val extraSections = homeSections.filterNot { it.title.lowercase() in baseTitles }
-                dynamicSectionsResult = Result.success((baseSections + extraSections).distinctBy { it.id })
-                return@LaunchedEffect
+                trending = seeds.firstOrNull()
+                isRefreshing = false
             }
-        }
-
-        // Logged out (or the home request failed): build the page from what the user actually
-        // listens to - Quick picks are the related songs of their top / latest songs, and the
-        // shelves below are "because you listened to ..." rows. The anonymous YT home is just
-        // generic regional charts, so it is not used.
-        val seedsFlow = kotlinx.coroutines.flow.combine(
-            Database.trending(),
-            Database.events()
-        ) { top, events ->
-            val recent = events.mapNotNull { it.song }.distinctBy { it.id }.take(3)
-            val ordered =
-                if (DataPreferences.quickPicksSource == DataPreferences.QuickPicksSource.Trending) top + recent
-                else recent + top
-            ordered.distinctBy { it.id }.take(3)
-        }.distinctUntilChanged { old, new -> old.map { it.id } == new.map { it.id } }
-
-        seedsFlow.collect { seeds ->
-            val sections = buildPersonalisedSections(
-                seeds = seeds,
-                quickPicksTitle = quickPicksTitle,
-                relatedAlbumsTitle = relatedAlbumsTitle,
-                similarArtistsTitle = similarArtistsTitle,
-                recommendedPlaylistsTitle = recommendedPlaylistsTitle
-            )
-            if (!sections.isNullOrEmpty()) {
-                val previous = dynamicSectionsResult?.getOrNull().orEmpty()
-                val sectionIds = sections.map { it.id }.toSet()
-                val preservedRelated = previous.filter {
-                    it.id in setOf("related_albums", "related_artists", "related_playlists") &&
-                        it.id !in sectionIds
-                }
-                val mergedSections = if (preservedRelated.isEmpty()) {
-                    sections
-                } else {
-                    val (head, tail) = sections.partition { !it.id.startsWith("because_") }
-                    head + preservedRelated + tail
-                }
-                dynamicSectionsResult = Result.success(mergedSections)
-            }
-            trending = seeds.firstOrNull()
+        } finally {
+            isRefreshing = false
         }
     }
 
@@ -519,7 +529,12 @@ fun QuickPicks(
 
     val (currentMediaId, playing) = playingSong(binder)
 
-    BoxWithConstraints {
+    app.vitune.android.ui.components.themed.PullToRefreshContainer(
+        isRefreshing = isRefreshing,
+        onRefresh = { if (!isRefreshing) refreshNonce++ },
+        modifier = Modifier.fillMaxSize()
+    ) {
+        BoxWithConstraints {
         val quickPicksLazyGridItemWidthFactor =
             if (isLandscape && maxWidth * 0.475f >= 320.dp) 0.475f else 0.75f
 
@@ -791,5 +806,6 @@ fun QuickPicks(
             icon = R.drawable.search,
             onClick = onSearchClick
         )
+        }
     }
 }

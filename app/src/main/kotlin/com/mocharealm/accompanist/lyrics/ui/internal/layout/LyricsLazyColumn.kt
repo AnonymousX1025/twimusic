@@ -196,9 +196,14 @@ fun LyricsLazyColumn(
                     val startIndex =
                         state.heights.itemAt((position - top - buffer).coerceAtLeast(0.0))
                     val measured = ArrayList<Placeable>()
+                    val isAutoFollowAnchor =
+                        Snapshot.withoutReadObservation {
+                            state.anchoringContentChange ||
+                                (!state.isManualScrolling && state.followAnchorIndex in items.indices)
+                        }
                     val anchor =
                         Snapshot.withoutReadObservation {
-                            if (state.anchoringContentChange) state.followAnchorIndex
+                            if (isAutoFollowAnchor) state.followAnchorIndex
                             else state.firstVisibleItemIndex
                         }
                     val startTop = state.heights.top(startIndex)
@@ -223,16 +228,25 @@ fun LyricsLazyColumn(
                         if (index < anchor && state.anchoringContentChange) {
                             Snapshot.withoutReadObservation {
                                 state.compensateContentHeightChange(
-                                    placeable.height - previousHeight
+                                    heightDelta
                                 )
                             }
                         } else if (
                             index < anchor &&
                                 items[index].preserveAnchorOnHeightChange &&
-                                !state.hasPredictedScrollGeometry
+                                !state.hasPredictedScrollGeometry &&
+                                heightDelta != 0
                         )
                             Snapshot.withoutReadObservation {
-                                state.position += placeable.height - previousHeight
+                                if (isAutoFollowAnchor && heightDelta < 0) {
+                                    val newAnchorTop = state.heights.top(anchor)
+                                    state.position =
+                                        (state.position + heightDelta).coerceAtLeast(
+                                            minOf(state.position, newAnchorTop)
+                                        )
+                                } else {
+                                    state.position += heightDelta
+                                }
                             }
                         measured.add(placeable)
                         index++

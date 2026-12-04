@@ -57,6 +57,9 @@
 -keep class org.brotli.dec.DictionaryData
 -keepnames class org.brotli.dec.Dictionary
 
+-keep class com.atilika.kuromoji.** { *; }
+-dontwarn com.atilika.kuromoji.**
+
 # Optimizations
 -allowaccessmodification
 -mergeinterfacesaggressively

@@ -52,6 +52,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -170,7 +171,10 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-            if (service is PlayerService.Binder) vm.binder = service
+            if (service is PlayerService.Binder) {
+                vm.binder = service
+                service.listenTogether.ensureConnected()
+            }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -186,6 +190,7 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
 
     override fun onStart() {
         super.onStart()
+        vm.binder?.listenTogether?.ensureConnected()
         bindService(intent<PlayerService>(), serviceConnection, BIND_AUTO_CREATE)
     }
 
@@ -197,6 +202,9 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
         }
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.decorView.isForceDarkAllowed = false
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.attributes = window.attributes.apply {
                 layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -228,7 +236,30 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
         modifier: Modifier = Modifier,
         content: @Composable BoxWithConstraintsScope.() -> Unit
     ) = with(AppearancePreferences) {
-        val sampleBitmap = vm.binder.collectProvidedBitmapAsState()
+        val binder = vm.binder
+        var hasActiveMedia by remember(binder) {
+            mutableStateOf(binder?.player?.currentMediaItem != null)
+        }
+        DisposableEffect(binder) {
+            val player = binder?.player
+            hasActiveMedia = player?.currentMediaItem != null
+            if (player == null) return@DisposableEffect onDispose {}
+            val listener = object : Player.Listener {
+                override fun onMediaItemTransition(
+                    mediaItem: androidx.media3.common.MediaItem?,
+                    reason: Int
+                ) {
+                    hasActiveMedia = mediaItem != null
+                }
+
+                override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                    hasActiveMedia = player.currentMediaItem != null
+                }
+            }
+            player.addListener(listener)
+            onDispose { player.removeListener(listener) }
+        }
+        val sampleBitmap = binder.collectProvidedBitmapAsState()
         val appearance = appearance(
             source = colorSource,
             mode = colorMode,
@@ -237,7 +268,11 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
             materialAccentColor = Color(monet.getAccentColor(this@MainActivity)),
             sampleBitmap = sampleBitmap,
             applyFontPadding = applyFontPadding,
-            thumbnailRoundness = thumbnailRoundness.dp
+            thumbnailRoundness = thumbnailRoundness.dp,
+            monochrome = app.vitune.android.preferences.DataPreferences.incognitoMode &&
+                app.vitune.android.preferences.DataPreferences.incognitoMonochromePalette &&
+                !app.vitune.android.preferences.DataPreferences.incognitoAutoActivated &&
+                !hasActiveMedia
         )
 
         SystemBarAppearance(palette = appearance.colorPalette)

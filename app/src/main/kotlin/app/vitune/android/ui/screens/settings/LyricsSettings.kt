@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -255,6 +256,22 @@ fun LyricsSettings() = with(PlayerPreferences) {
                 onCheckedChange = { lyricsShowTranslation = it }
             )
 
+            AnimatedVisibility(visible = lyricsShowTranslation) {
+                SwitchSettingsEntry(
+                    title = stringResource(R.string.lyrics_auto_translate),
+                    text = stringResource(R.string.lyrics_auto_translate_description),
+                    isChecked = lyricsAutoTranslate,
+                    onCheckedChange = { lyricsAutoTranslate = it }
+                )
+            }
+
+            SwitchSettingsEntry(
+                title = stringResource(R.string.lyrics_romanization),
+                text = stringResource(R.string.lyrics_romanization_description),
+                isChecked = lyricsShowRomanization,
+                onCheckedChange = { lyricsShowRomanization = it }
+            )
+
             SwitchSettingsEntry(
                 title = stringResource(R.string.hide_lyrics_fullscreen_button),
                 text = stringResource(R.string.hide_lyrics_fullscreen_button_description),
@@ -268,6 +285,44 @@ fun LyricsSettings() = with(PlayerPreferences) {
                     text = stringResource(R.string.hide_lyrics_fullscreen_button_in_landscape_description),
                     isChecked = hideLyricsFullscreenButtonInLandscape,
                     onCheckedChange = { hideLyricsFullscreenButtonInLandscape = it }
+                )
+            }
+
+            var preloadCountSlider by remember(LyricsPreferences.lyricsPreloadCount) {
+                mutableFloatStateOf(LyricsPreferences.lyricsPreloadCount.toFloat())
+            }
+            SliderSettingsEntry(
+                title = stringResource(R.string.lyrics_preload_count),
+                text = stringResource(R.string.lyrics_preload_count_description),
+                state = preloadCountSlider,
+                onSlide = { preloadCountSlider = it },
+                onSlideComplete = {
+                    LyricsPreferences.lyricsPreloadCount = preloadCountSlider.toInt().coerceIn(0, 10)
+                },
+                toDisplay = {
+                    val n = it.toInt().coerceIn(0, 10)
+                    if (n == 0) "Off" else n.toString()
+                },
+                range = 0f..10f,
+                steps = 9,
+                showTicks = true
+            )
+
+            AnimatedVisibility(visible = LyricsPreferences.lyricsPreloadCount == 1) {
+                SwitchSettingsEntry(
+                    title = stringResource(R.string.lyrics_preload_at_75),
+                    text = stringResource(R.string.lyrics_preload_at_75_description),
+                    isChecked = LyricsPreferences.lyricsPreloadAt75Percent,
+                    onCheckedChange = { LyricsPreferences.lyricsPreloadAt75Percent = it }
+                )
+            }
+
+            AnimatedVisibility(visible = LyricsPreferences.lyricsPreloadCount > 0) {
+                SwitchSettingsEntry(
+                    title = stringResource(R.string.lyrics_preload_wifi_only),
+                    text = stringResource(R.string.lyrics_preload_wifi_only_description),
+                    isChecked = LyricsPreferences.lyricsPreloadWifiOnly,
+                    onCheckedChange = { LyricsPreferences.lyricsPreloadWifiOnly = it }
                 )
             }
         }
