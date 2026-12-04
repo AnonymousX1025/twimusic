@@ -470,7 +470,7 @@ private fun DrawScope.drawPhoneticSweep(
         drawText(layout, paints.phoneticLitColor)
         return
     }
-    drawText(layout, paints.phoneticColor)
+    drawText(layout, paints.phoneticUnlitColor)
     if (time == Int.MIN_VALUE) return
     litRight.fill(-1f)
     for (segment in 0 until sweep.count) {
