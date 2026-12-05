@@ -46,6 +46,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -190,6 +194,18 @@ private fun BoxScope.ExpressiveFloatingActions(
     val showScrollToTop = onScrollToTop != null && state != null && state.isFar
     val showPrimary = icon != null && onClick != null && state != null
 
+    // Debounce direction changes so brief scroll jitter doesn't make the button flap open/closed.
+    var expanded by remember { mutableStateOf(towardTop) }
+    LaunchedEffect(towardTop) {
+        delay(250)
+        expanded = towardTop
+    }
+    val labelPadding by animateDpAsState(
+        targetValue = if (expanded) 20.dp else 0.dp,
+        animationSpec = tween(350, easing = FastOutSlowInEasing),
+        label = "labelPadding"
+    )
+
     val spec = tween<androidx.compose.ui.unit.Dp>(200, easing = FastOutSlowInEasing)
     val primarySize by animateDpAsState(
         targetValue = if (scrollingDown) SMALL_FAB else BIG_FAB,
@@ -230,9 +246,7 @@ private fun BoxScope.ExpressiveFloatingActions(
                 shadowElevation = 3.dp,
                 // Only the width animates, growing to the left away from the search button
                 // (which stays anchored at the end), so the two never overlap or clip.
-                modifier = Modifier
-                    .height(SMALL_FAB)
-                    .animateContentSize(tween(200, easing = FastOutSlowInEasing))
+                modifier = Modifier.height(SMALL_FAB)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -240,14 +254,20 @@ private fun BoxScope.ExpressiveFloatingActions(
                     modifier = Modifier
                         .fillMaxHeight()
                         .defaultMinSize(minWidth = SMALL_FAB)
-                        .padding(horizontal = if (towardTop) 20.dp else 0.dp)
+                        .padding(horizontal = labelPadding)
                 ) {
                     Icon(
                         painter = painterResource(getAppIcon(scrollIcon ?: R.drawable.chevron_up)),
                         contentDescription = stringResource(R.string.scroll_to_top),
                         modifier = Modifier.size(24.dp)
                     )
-                    if (towardTop) {
+                    AnimatedVisibility(
+                        visible = expanded,
+                        enter = expandHorizontally(tween(350, easing = FastOutSlowInEasing)) +
+                            fadeIn(tween(300, delayMillis = 60)),
+                        exit = shrinkHorizontally(tween(350, easing = FastOutSlowInEasing)) +
+                            fadeOut(tween(150))
+                    ) {
                         BasicText(
                             text = stringResource(R.string.scroll_to_top),
                             maxLines = 1,
