@@ -11,6 +11,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.defaultMinSize
@@ -197,23 +198,16 @@ private fun BoxScope.ExpressiveFloatingActions(
     )
     // Circle when small (corner = half the size), rounded square when big.
     val primaryCorner by animateDpAsState(
-        targetValue = if (scrollingDown) SMALL_FAB / 2 else 16.dp,
+        targetValue = if (scrollingDown) SMALL_FAB / 2 else 22.dp,
         animationSpec = spec,
         label = "primaryCorner"
     )
-    val scrollHeight by animateDpAsState(
-        targetValue = if (towardTop) BIG_FAB else SMALL_FAB,
-        animationSpec = spec,
-        label = "scrollHeight"
-    )
-    val scrollCorner by animateDpAsState(
-        targetValue = if (towardTop) 16.dp else SMALL_FAB / 2,
-        animationSpec = spec,
-        label = "scrollCorner"
-    )
 
+    // Anchored bottom-end; the scroll-to-top button sits right next to the search button, bottom
+    // aligned, and never changes size so nothing reflows or clips.
     Row(
         verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier
             .align(Alignment.BottomEnd)
             .padding(end = 16.dp, bottom = 16.dp)
@@ -230,48 +224,23 @@ private fun BoxScope.ExpressiveFloatingActions(
         ) {
             Surface(
                 onClick = { coroutineScope.launch { onScrollToTop?.invoke() } },
-                shape = RoundedCornerShape(scrollCorner),
+                shape = CircleShape,
                 color = colorPalette.background2,
                 contentColor = colorPalette.text,
                 shadowElevation = 3.dp,
-                modifier = Modifier
-                    .padding(end = if (showPrimary) 12.dp else 0.dp)
-                    .height(scrollHeight)
-                    .animateContentSize(tween(200, easing = FastOutSlowInEasing))
+                modifier = Modifier.size(SMALL_FAB)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .defaultMinSize(minWidth = scrollHeight)
-                        .padding(horizontal = if (towardTop) 20.dp else 0.dp)
-                ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                     Icon(
                         painter = painterResource(getAppIcon(scrollIcon ?: R.drawable.chevron_up)),
                         contentDescription = stringResource(R.string.scroll_to_top),
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(24.dp)
                     )
-                    if (towardTop) {
-                        BasicText(
-                            text = stringResource(R.string.scroll_to_top),
-                            maxLines = 1,
-                            style = typography.xs.copy(
-                                color = colorPalette.text,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            modifier = Modifier.padding(start = 8.dp)
-                        )
-                    }
                 }
             }
         }
 
-        AnimatedVisibility(
-            visible = showPrimary,
-            enter = fadeIn(tween(150)),
-            exit = fadeOut(tween(150))
-        ) {
+        if (showPrimary) {
             FabSurface(
                 icon = icon ?: R.drawable.search,
                 onClick = { onClick?.invoke() },
@@ -282,8 +251,8 @@ private fun BoxScope.ExpressiveFloatingActions(
     }
 }
 
-private val SMALL_FAB = 48.dp
-private val BIG_FAB = 62.dp
+private val SMALL_FAB = 62.dp
+private val BIG_FAB = 74.dp
 
 @Composable
 private fun FabSurface(
@@ -390,6 +359,6 @@ fun PrimaryActionButton(
     modifier: Modifier = Modifier
 ) {
     if (LocalIsExpressiveTheme.current) {
-        FabSurface(icon = icon, onClick = onClick, size = BIG_FAB, corner = 16.dp, modifier = modifier)
+        FabSurface(icon = icon, onClick = onClick, size = BIG_FAB, corner = 22.dp, modifier = modifier)
     } else PrimaryButton(icon = icon, onClick = onClick, modifier = modifier)
 }
