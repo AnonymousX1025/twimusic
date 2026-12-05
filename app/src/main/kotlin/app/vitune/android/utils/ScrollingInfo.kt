@@ -26,7 +26,10 @@ fun LazyListState.scrollingInfo(key: Any = Unit): ScrollingInfo {
             val isScrollingDown =
                 if (previousIndex == firstVisibleItemIndex) firstVisibleItemScrollOffset > previousScrollOffset
                 else firstVisibleItemIndex > previousIndex
-            val isFar = firstVisibleItemIndex > layoutInfo.visibleItemsInfo.size
+            // Cap the threshold: on pages with many small rows after big shelves the visible
+            // count grows and the button used to vanish until scrolling much further.
+            val isFar = firstVisibleItemIndex > 1 &&
+                firstVisibleItemIndex > layoutInfo.visibleItemsInfo.size.coerceAtMost(3)
 
             previousIndex = firstVisibleItemIndex
             previousScrollOffset = firstVisibleItemScrollOffset
@@ -50,7 +53,10 @@ fun LazyGridState.scrollingInfo(key: Any = Unit): ScrollingInfo {
             val isScrollingDown =
                 if (previousIndex == firstVisibleItemIndex) firstVisibleItemScrollOffset > previousScrollOffset
                 else firstVisibleItemIndex > previousIndex
-            val isFar = firstVisibleItemIndex > layoutInfo.visibleItemsInfo.size
+            // Cap the threshold: on pages with many small rows after big shelves the visible
+            // count grows and the button used to vanish until scrolling much further.
+            val isFar = firstVisibleItemIndex > 1 &&
+                firstVisibleItemIndex > layoutInfo.visibleItemsInfo.size.coerceAtMost(3)
 
             previousIndex = firstVisibleItemIndex
             previousScrollOffset = firstVisibleItemScrollOffset

@@ -197,16 +197,16 @@ private fun BoxScope.ExpressiveFloatingActions(
     // Debounce direction changes so brief scroll jitter doesn't make the button flap open/closed.
     var expanded by remember { mutableStateOf(towardTop) }
     LaunchedEffect(towardTop) {
-        delay(250)
+        delay(60)
         expanded = towardTop
     }
     val labelPadding by animateDpAsState(
         targetValue = if (expanded) 20.dp else 0.dp,
-        animationSpec = tween(350, easing = FastOutSlowInEasing),
+        animationSpec = tween(300, easing = FastOutSlowInEasing),
         label = "labelPadding"
     )
 
-    val spec = tween<androidx.compose.ui.unit.Dp>(200, easing = FastOutSlowInEasing)
+    val spec = tween<androidx.compose.ui.unit.Dp>(300, easing = FastOutSlowInEasing)
     val primarySize by animateDpAsState(
         targetValue = if (scrollingDown) SMALL_FAB else BIG_FAB,
         animationSpec = spec,
@@ -235,8 +235,10 @@ private fun BoxScope.ExpressiveFloatingActions(
     ) {
         AnimatedVisibility(
             visible = showScrollToTop,
-            enter = fadeIn(tween(150)),
-            exit = fadeOut(tween(150))
+            enter = slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it * 2 } +
+                fadeIn(tween(120)),
+            exit = slideOutVertically(tween(250, easing = FastOutSlowInEasing)) { it * 2 } +
+                fadeOut(tween(200, delayMillis = 50))
         ) {
             Surface(
                 onClick = { coroutineScope.launch { onScrollToTop?.invoke() } },
@@ -263,9 +265,9 @@ private fun BoxScope.ExpressiveFloatingActions(
                     )
                     AnimatedVisibility(
                         visible = expanded,
-                        enter = expandHorizontally(tween(350, easing = FastOutSlowInEasing)) +
-                            fadeIn(tween(300, delayMillis = 60)),
-                        exit = shrinkHorizontally(tween(350, easing = FastOutSlowInEasing)) +
+                        enter = expandHorizontally(tween(300, easing = FastOutSlowInEasing)) +
+                            fadeIn(tween(250, delayMillis = 40)),
+                        exit = shrinkHorizontally(tween(300, easing = FastOutSlowInEasing)) +
                             fadeOut(tween(150))
                     ) {
                         BasicText(
