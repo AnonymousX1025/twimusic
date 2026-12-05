@@ -1,6 +1,7 @@
 package com.mocharealm.accompanist.lyrics.ui.preparation
 
 import androidx.compose.ui.text.TextLayoutResult
+import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeAlignment
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 
 class PreparedLine
@@ -26,6 +27,9 @@ internal constructor(
     /** Timing of [phonetic] when it can sweep on its own; null keeps it a static caption. */
     internal val phoneticSweep: PhoneticSweep? = null,
 ) {
+    /** Lines the user asked to centre; every other line hugs one edge ([rightAligned]). */
+    internal val centered: Boolean get() = source.alignment == KaraokeAlignment.Center
+
     internal var visibilityStart: Int = source.start
         private set
 

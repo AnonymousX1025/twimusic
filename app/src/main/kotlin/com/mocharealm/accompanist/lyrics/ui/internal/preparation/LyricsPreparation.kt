@@ -64,7 +64,13 @@ internal fun prepareLyricsInternal(
                     is SyncedLine -> line.content.isRtl()
                     else -> false
                 }
-            if (line is KaraokeLine && line.alignment == KaraokeAlignment.End) !rtl else rtl
+            val alignedEnd =
+                when (line) {
+                    is KaraokeLine -> line.alignment == KaraokeAlignment.End
+                    is SyncedLine -> line.alignment == KaraokeAlignment.End
+                    else -> false
+                }
+            if (alignedEnd) !rtl else rtl
         }
     val layoutWidth = if (sides.any { it } && sides.any { !it }) width * 0.8f else width
     return PreparedLyrics(
@@ -93,7 +99,7 @@ internal fun prepareLyricsInternal(
                         KaraokeLine.MainKaraokeLine(
                             listOf(KaraokeSyllable(line.content, line.start, line.end, languageTag = line.languageTag)),
                             line.translation,
-                            KaraokeAlignment.Start,
+                            line.alignment,
                             line.start,
                             line.end,
                             phonetic = line.phonetic,
@@ -196,7 +202,8 @@ private fun prepareLine(
                 ?: 0.001f
         }
     val rtl = line.syllables.joinToString("") { it.content }.isRtl()
-    val rightAligned = if (line.alignment == KaraokeAlignment.End) !rtl else rtl
+    val centered = line.alignment == KaraokeAlignment.Center
+    val rightAligned = !centered && (if (line.alignment == KaraokeAlignment.End) !rtl else rtl)
     val measuredLine =
         MeasuredLyricsLine(
             measurer.measure(
@@ -283,13 +290,14 @@ private fun prepareLine(
     val compactAtoms = if (captionsReserveWidth) atomsOf(compactRuns) else emptyList()
     val primary = layoutRows(
         atoms, width, rightAligned, rtl, density, animate, sweepFadeWidth, layoutWidth, localeTag,
+        centered,
     )
     val compactLayout =
         if (compactAtoms.isEmpty()) null
         else
             layoutRows(
                 compactAtoms, width, rightAligned, rtl, density, animate, sweepFadeWidth,
-                layoutWidth, localeTag,
+                layoutWidth, localeTag, centered,
             )
     val unitCount = primary.xOf.size
     val binding =
@@ -329,7 +337,11 @@ private fun prepareLine(
         text?.let {
             measurer.measure(
                 it,
-                style.copy(textAlign = if (rightAligned) TextAlign.Right else TextAlign.Left),
+                style.copy(
+                    textAlign =
+                        if (centered) TextAlign.Center
+                        else if (rightAligned) TextAlign.Right else TextAlign.Left
+                ),
                 constraints = Constraints(maxWidth = layoutWidth.toInt().coerceAtLeast(1)),
             )
         }
@@ -388,6 +400,7 @@ private fun layoutRows(
     sweepFadeWidth: Float,
     layoutWidth: Float,
     localeTag: String?,
+    centered: Boolean = false,
 ): PreparedRowLayout {
     val rows = mutableListOf<PreparedRow>()
     val rowOf = IntArray(atoms.sumOf { it.group.units.size }) { -1 }
@@ -426,7 +439,8 @@ private fun layoutRows(
         }
         val phoneticGap = if (hasPhonetics) 4f * density else 0f
         val phoneticHeight = phoneticTextHeight + phoneticGap
-        val left = if (rightAligned) width - rowWidth else 0f
+        val left =
+            if (centered) (width - rowWidth) / 2f else if (rightAligned) width - rowWidth else 0f
         var x = if (rtl) left + rowWidth else left
         val starts = mutableListOf<Int>()
         val ends = mutableListOf<Int>()

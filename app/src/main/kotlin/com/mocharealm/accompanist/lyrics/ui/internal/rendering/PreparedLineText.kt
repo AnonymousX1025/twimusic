@@ -40,6 +40,7 @@ private class BandRenderEnv(
     val paints: RowPaints,
     val debug: Boolean,
     val rightAligned: Boolean,
+    val centered: Boolean,
     val lineWidth: Float,
     val binding: LineVariantBinding?,
     /** 1 exposes the aligned geometry, 0 the compact one. */
@@ -95,6 +96,7 @@ internal fun PreparedLineText(
             paints = paints,
             debug = showDebugRectangles,
             rightAligned = prepared.rightAligned,
+            centered = prepared.centered,
             lineWidth = prepared.width,
             binding = prepared.binding,
             alignedness = alignedness,
@@ -103,14 +105,17 @@ internal fun PreparedLineText(
     val accompanimentAlpha =
         if (prepared.source is KaraokeLine.AccompanimentKaraokeLine) 0.6f else 1f
     // Prepared geometry already resolves reading direction into a physical edge.
-    val alignment = if (prepared.rightAligned) AbsoluteAlignment.Right else AbsoluteAlignment.Left
+    val alignment: androidx.compose.ui.Alignment.Horizontal =
+        if (prepared.centered) androidx.compose.ui.Alignment.CenterHorizontally
+        else if (prepared.rightAligned) AbsoluteAlignment.Right
+        else AbsoluteAlignment.Left
     LyricsReveal(
         visible = playback.line(prepared).visible.value,
         animateInitial = prepared.source is KaraokeLine.AccompanimentKaraokeLine,
         origin =
             if (prepared.source is KaraokeLine.AccompanimentKaraokeLine)
                 androidx.compose.ui.graphics.TransformOrigin(
-                    if (prepared.rightAligned) 1f else 0f,
+                    if (prepared.centered) 0.5f else if (prepared.rightAligned) 1f else 0f,
                     if (prepared.revealFromBottom) 1f else 0f,
                 )
             else androidx.compose.ui.graphics.TransformOrigin.Center,
@@ -410,7 +415,10 @@ private fun BandCaption(
                 ).drawWithCache {
                     // Layout rounds caption width to pixels; compensate here
                     // so end-aligned pronunciation keeps the original x origin.
-                    val rowLeft = if (env.rightAligned) env.lineWidth - size.width else 0f
+                    val rowLeft =
+                        if (env.centered) (env.lineWidth - size.width) / 2f
+                        else if (env.rightAligned) env.lineWidth - size.width
+                        else 0f
                     onDrawBehind {
                         if (layers == null) return@onDrawBehind
                         translate(left = -rowLeft, top = -row.top - textHeight) {

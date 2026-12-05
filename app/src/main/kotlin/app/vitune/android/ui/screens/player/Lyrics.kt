@@ -892,8 +892,9 @@ fun Lyrics(
                             }
                         }
                     } else {
-                        val syncedLyrics = remember(parsedEntries, metadataRevision) {
-                            parsedEntries.toSyncedLyrics()
+                        val lyricsTextPosition = PlayerPreferences.lyricsTextPosition
+                        val syncedLyrics = remember(parsedEntries, metadataRevision, lyricsTextPosition) {
+                            parsedEntries.toSyncedLyrics(textPosition = lyricsTextPosition)
                         }
 
                         // The lyric text styles derive from LocalTextStyle, i.e. the system font, unless

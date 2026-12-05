@@ -7,6 +7,7 @@ package app.vitune.android.lyrics
 
 import com.mocharealm.accompanist.lyrics.core.model.ISyncedLine
 import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
+import app.vitune.android.preferences.PlayerPreferences
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeAlignment
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeSyllable
@@ -41,7 +42,25 @@ data class LyricsEntry(
     }
 }
 
-fun List<LyricsEntry>.toSyncedLyrics(title: String = ""): SyncedLyrics {
+/**
+ * The user's alignment setting wins: Right and Center apply to every line. With Left (the default)
+ * duets keep their layout: providers tag the second singer as v2 (the parsers normalise other ids
+ * to v1/v2) and that singer's lines sit on the right like in Apple Music, while everything else,
+ * including single-singer songs that carry no agent at all, stays on the left.
+ */
+private fun LyricsEntry.alignmentFor(position: PlayerPreferences.LyricsTextPosition) =
+    when (position) {
+        PlayerPreferences.LyricsTextPosition.Center -> KaraokeAlignment.Center
+        PlayerPreferences.LyricsTextPosition.Right -> KaraokeAlignment.End
+        PlayerPreferences.LyricsTextPosition.Left ->
+            if (!isBackground && agent?.trim().equals("v2", ignoreCase = true)) KaraokeAlignment.End
+            else KaraokeAlignment.Start
+    }
+
+fun List<LyricsEntry>.toSyncedLyrics(
+    title: String = "",
+    textPosition: PlayerPreferences.LyricsTextPosition = PlayerPreferences.LyricsTextPosition.Left
+): SyncedLyrics {
     if (isEmpty()) return SyncedLyrics(emptyList(), title = title)
 
     val lines = mutableListOf<ISyncedLine>()
@@ -70,6 +89,7 @@ fun List<LyricsEntry>.toSyncedLyrics(title: String = ""): SyncedLyrics {
                     start = startMs,
                     end = endMs,
                     phonetic = phonetic,
+                    alignment = entry.alignmentFor(textPosition),
                 )
             )
         } else {
@@ -104,7 +124,9 @@ fun List<LyricsEntry>.toSyncedLyrics(title: String = ""): SyncedLyrics {
                     KaraokeLine.AccompanimentKaraokeLine(
                         syllables = syllables,
                         translation = trans,
-                        alignment = KaraokeAlignment.End,
+                        alignment =
+                            if (textPosition == PlayerPreferences.LyricsTextPosition.Center) KaraokeAlignment.Center
+                            else KaraokeAlignment.End,
                         start = startMs,
                         end = endMs,
                         phonetic = linePhonetic,
@@ -116,7 +138,7 @@ fun List<LyricsEntry>.toSyncedLyrics(title: String = ""): SyncedLyrics {
                     KaraokeLine.MainKaraokeLine(
                         syllables = syllables,
                         translation = trans,
-                        alignment = KaraokeAlignment.Start,
+                        alignment = entry.alignmentFor(textPosition),
                         start = startMs,
                         end = endMs,
                         phonetic = linePhonetic,

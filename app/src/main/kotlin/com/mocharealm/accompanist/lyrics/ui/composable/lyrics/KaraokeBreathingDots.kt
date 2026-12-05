@@ -70,7 +70,12 @@ fun KaraokeBreathingDots(
         val scale = timeline.scale(time)
         val alpha = timeline.alpha(time)
         if (scale > 0f && alpha > 0f) {
-            val origin = if (alignment == KaraokeAlignment.End) size.width - totalWidth else 0f
+            val origin =
+                when (alignment) {
+                    KaraokeAlignment.End -> size.width - totalWidth
+                    KaraokeAlignment.Center -> (size.width - totalWidth) / 2f
+                    else -> 0f
+                }
             val center = origin + totalWidth * 0.5f
             val radius = diameterPx * 0.5f * scale
             for (index in 0 until timeline.number) {
