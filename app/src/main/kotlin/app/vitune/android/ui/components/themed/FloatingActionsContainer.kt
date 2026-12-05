@@ -237,7 +237,7 @@ private fun BoxScope.ExpressiveFloatingActions(
                 modifier = Modifier
                     .padding(end = if (showPrimary) 12.dp else 0.dp)
                     .height(scrollHeight)
-                    .animateContentSize(spec)
+                    .animateContentSize(tween(200, easing = FastOutSlowInEasing))
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
