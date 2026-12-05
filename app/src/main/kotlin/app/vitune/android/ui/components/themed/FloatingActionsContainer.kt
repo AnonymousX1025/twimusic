@@ -9,6 +9,13 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Surface
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.animateContentSize
@@ -182,20 +189,27 @@ private fun BoxScope.ExpressiveFloatingActions(
     val showScrollToTop = onScrollToTop != null && state != null && state.isFar
     val showPrimary = icon != null && onClick != null && state != null
 
+    val spec = tween<androidx.compose.ui.unit.Dp>(200, easing = FastOutSlowInEasing)
     val primarySize by animateDpAsState(
-        targetValue = if (scrollingDown) 40.dp else 62.dp,
-        animationSpec = motion.fastSpatialSpec(),
+        targetValue = if (scrollingDown) SMALL_FAB else BIG_FAB,
+        animationSpec = spec,
         label = "primarySize"
     )
+    // Circle when small (corner = half the size), rounded square when big.
     val primaryCorner by animateDpAsState(
-        targetValue = if (scrollingDown) 12.dp else 16.dp,
-        animationSpec = motion.fastSpatialSpec(),
+        targetValue = if (scrollingDown) SMALL_FAB / 2 else 16.dp,
+        animationSpec = spec,
         label = "primaryCorner"
     )
-    val primaryIconSize by animateDpAsState(
-        targetValue = if (scrollingDown) 20.dp else 22.dp,
-        animationSpec = motion.fastSpatialSpec(),
-        label = "primaryIconSize"
+    val scrollHeight by animateDpAsState(
+        targetValue = if (towardTop) BIG_FAB else SMALL_FAB,
+        animationSpec = spec,
+        label = "scrollHeight"
+    )
+    val scrollCorner by animateDpAsState(
+        targetValue = if (towardTop) 16.dp else SMALL_FAB / 2,
+        animationSpec = spec,
+        label = "scrollCorner"
     )
 
     Row(
@@ -211,64 +225,89 @@ private fun BoxScope.ExpressiveFloatingActions(
     ) {
         AnimatedVisibility(
             visible = showScrollToTop,
-            enter = fadeIn(tween(220, easing = LinearOutSlowInEasing)) +
-                scaleIn(tween(260, easing = LinearOutSlowInEasing), initialScale = 0.85f, transformOrigin = TransformOrigin(1f, 1f)) +
-                slideInVertically(tween(280, easing = LinearOutSlowInEasing)) { it / 3 },
-            exit = fadeOut(tween(160, easing = FastOutLinearInEasing)) +
-                scaleOut(tween(180, easing = FastOutLinearInEasing), targetScale = 0.85f, transformOrigin = TransformOrigin(1f, 1f)) +
-                slideOutVertically(tween(180, easing = FastOutLinearInEasing)) { it / 3 }
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(150))
         ) {
-            ExtendedFloatingActionButton(
-                text = {
-                    BasicText(
-                        text = stringResource(R.string.scroll_to_top),
-                        maxLines = 1,
-                        style = typography.xs.copy(
-                            color = colorPalette.text,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    )
-                },
-                icon = {
+            Surface(
+                onClick = { coroutineScope.launch { onScrollToTop?.invoke() } },
+                shape = RoundedCornerShape(scrollCorner),
+                color = colorPalette.background2,
+                contentColor = colorPalette.text,
+                shadowElevation = 3.dp,
+                modifier = Modifier
+                    .padding(end = if (showPrimary) 12.dp else 0.dp)
+                    .height(scrollHeight)
+                    .animateContentSize(spec)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .defaultMinSize(minWidth = scrollHeight)
+                        .padding(horizontal = if (towardTop) 20.dp else 0.dp)
+                ) {
                     Icon(
                         painter = painterResource(getAppIcon(scrollIcon ?: R.drawable.chevron_up)),
                         contentDescription = stringResource(R.string.scroll_to_top),
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(22.dp)
                     )
-                },
-                onClick = { coroutineScope.launch { onScrollToTop?.invoke() } },
-                expanded = towardTop,
-                shape = RoundedCornerShape(18.dp),
-                containerColor = colorPalette.background2,
-                contentColor = colorPalette.text,
-                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
-                modifier = Modifier
-                    .animateContentSize(motion.defaultSpatialSpec())
-                    .padding(end = if (showPrimary) 12.dp else 0.dp)
-            )
+                    if (towardTop) {
+                        BasicText(
+                            text = stringResource(R.string.scroll_to_top),
+                            maxLines = 1,
+                            style = typography.xs.copy(
+                                color = colorPalette.text,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            modifier = Modifier.padding(start = 8.dp)
+                        )
+                    }
+                }
+            }
         }
 
         AnimatedVisibility(
             visible = showPrimary,
-            enter = scaleIn(motion.fastSpatialSpec(), initialScale = 0.6f) +
-                fadeIn(motion.fastEffectsSpec()),
-            exit = scaleOut(motion.fastSpatialSpec(), targetScale = 0.6f) +
-                fadeOut(motion.fastEffectsSpec())
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(150))
         ) {
-            SmallFloatingActionButton(
+            FabSurface(
+                icon = icon ?: R.drawable.search,
                 onClick = { onClick?.invoke() },
-                shape = RoundedCornerShape(primaryCorner),
-                containerColor = colorPalette.accent,
-                contentColor = colorPalette.onAccent,
-                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
-                modifier = Modifier.size(primarySize)
-            ) {
-                Icon(
-                    painter = painterResource(getAppIcon(icon ?: R.drawable.search)),
-                    contentDescription = null,
-                    modifier = Modifier.size(primaryIconSize)
-                )
-            }
+                size = primarySize,
+                corner = primaryCorner
+            )
+        }
+    }
+}
+
+private val SMALL_FAB = 48.dp
+private val BIG_FAB = 62.dp
+
+@Composable
+private fun FabSurface(
+    @DrawableRes icon: Int,
+    onClick: () -> Unit,
+    size: androidx.compose.ui.unit.Dp,
+    corner: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier
+) {
+    val (colorPalette) = LocalAppearance.current
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(corner),
+        color = colorPalette.accent,
+        contentColor = colorPalette.onAccent,
+        shadowElevation = 3.dp,
+        modifier = modifier.size(size)
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            Icon(
+                painter = painterResource(getAppIcon(icon)),
+                contentDescription = null,
+                modifier = Modifier.size(24.dp)
+            )
         }
     }
 }
@@ -351,20 +390,6 @@ fun PrimaryActionButton(
     modifier: Modifier = Modifier
 ) {
     if (LocalIsExpressiveTheme.current) {
-        val (colorPalette, _) = LocalAppearance.current
-        SmallFloatingActionButton(
-            onClick = onClick,
-            shape = RoundedCornerShape(16.dp),
-            containerColor = colorPalette.accent,
-            contentColor = colorPalette.onAccent,
-            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
-            modifier = modifier.size(62.dp)
-        ) {
-            Icon(
-                painter = painterResource(getAppIcon(icon)),
-                contentDescription = null,
-                modifier = Modifier.size(22.dp)
-            )
-        }
+        FabSurface(icon = icon, onClick = onClick, size = BIG_FAB, corner = 16.dp, modifier = modifier)
     } else PrimaryButton(icon = icon, onClick = onClick, modifier = modifier)
 }
