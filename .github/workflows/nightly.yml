@@ -1,9 +1,13 @@
 name: Nightly Build
 
-# Manual only: Actions -> Nightly Build -> Run workflow. Builds the optimised "nightly" variant
+# Runs on every push / pull request to main or master (and can be run manually). Builds the optimised "nightly" variant
 # (release settings: R8 + resource shrinking), which scrolls far smoother than a debug build.
 # It installs next to the normal app as "TwiMusic Nightly".
 on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:

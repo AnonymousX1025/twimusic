@@ -1,10 +1,8 @@
 name: Build Android APK
 
+# Manual only (Actions -> Build Android APK -> Run workflow): slow, debuggable build.
+# Every commit builds the optimised nightly instead (see nightly.yml).
 on:
-  push:
-    branches: [ main, master ]
-  pull_request:
-    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
