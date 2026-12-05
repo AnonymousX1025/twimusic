@@ -9,6 +9,10 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.slideInVertically
@@ -179,7 +183,7 @@ private fun BoxScope.ExpressiveFloatingActions(
     val showPrimary = icon != null && onClick != null && state != null
 
     val primarySize by animateDpAsState(
-        targetValue = if (scrollingDown) 40.dp else 56.dp,
+        targetValue = if (scrollingDown) 40.dp else 62.dp,
         animationSpec = motion.fastSpatialSpec(),
         label = "primarySize"
     )
@@ -189,7 +193,7 @@ private fun BoxScope.ExpressiveFloatingActions(
         label = "primaryCorner"
     )
     val primaryIconSize by animateDpAsState(
-        targetValue = if (scrollingDown) 20.dp else 24.dp,
+        targetValue = if (scrollingDown) 20.dp else 22.dp,
         animationSpec = motion.fastSpatialSpec(),
         label = "primaryIconSize"
     )
@@ -207,12 +211,12 @@ private fun BoxScope.ExpressiveFloatingActions(
     ) {
         AnimatedVisibility(
             visible = showScrollToTop,
-            enter = expandHorizontally(motion.defaultSpatialSpec(), Alignment.End) +
-                scaleIn(motion.fastSpatialSpec(), initialScale = 0.6f) +
-                fadeIn(motion.fastEffectsSpec()),
-            exit = shrinkHorizontally(motion.defaultSpatialSpec(), Alignment.End) +
-                scaleOut(motion.fastSpatialSpec(), targetScale = 0.6f) +
-                fadeOut(motion.fastEffectsSpec())
+            enter = fadeIn(tween(220, easing = LinearOutSlowInEasing)) +
+                scaleIn(tween(260, easing = LinearOutSlowInEasing), initialScale = 0.85f, transformOrigin = TransformOrigin(1f, 1f)) +
+                slideInVertically(tween(280, easing = LinearOutSlowInEasing)) { it / 3 },
+            exit = fadeOut(tween(160, easing = FastOutLinearInEasing)) +
+                scaleOut(tween(180, easing = FastOutLinearInEasing), targetScale = 0.85f, transformOrigin = TransformOrigin(1f, 1f)) +
+                slideOutVertically(tween(180, easing = FastOutLinearInEasing)) { it / 3 }
         ) {
             ExtendedFloatingActionButton(
                 text = {
@@ -234,11 +238,13 @@ private fun BoxScope.ExpressiveFloatingActions(
                 },
                 onClick = { coroutineScope.launch { onScrollToTop?.invoke() } },
                 expanded = towardTop,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 containerColor = colorPalette.background2,
                 contentColor = colorPalette.text,
                 elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
-                modifier = Modifier.padding(end = if (showPrimary) 12.dp else 0.dp)
+                modifier = Modifier
+                    .animateContentSize(motion.defaultSpatialSpec())
+                    .padding(end = if (showPrimary) 12.dp else 0.dp)
             )
         }
 
@@ -335,4 +341,30 @@ private fun BoxScope.LegacyFloatingActions(
             }
         }
     }
+}
+
+/** Standalone primary FAB (resting size) for screens without a scrolling list, e.g. settings search. */
+@Composable
+fun PrimaryActionButton(
+    @DrawableRes icon: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (LocalIsExpressiveTheme.current) {
+        val (colorPalette, _) = LocalAppearance.current
+        SmallFloatingActionButton(
+            onClick = onClick,
+            shape = RoundedCornerShape(16.dp),
+            containerColor = colorPalette.accent,
+            contentColor = colorPalette.onAccent,
+            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
+            modifier = modifier.size(62.dp)
+        ) {
+            Icon(
+                painter = painterResource(getAppIcon(icon)),
+                contentDescription = null,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    } else PrimaryButton(icon = icon, onClick = onClick, modifier = modifier)
 }

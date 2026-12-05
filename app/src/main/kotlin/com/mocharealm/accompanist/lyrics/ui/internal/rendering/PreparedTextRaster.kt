@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.text.TextLayoutInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.Density
@@ -177,14 +178,21 @@ internal class TextLayer(val source: IntOffset, val dimensions: IntSize, val pad
                 BlurWorker.mainHandler.post {
                     pendingBuckets.remove(bucket)
                     if (result != null) {
-                        if (copies.size >= 4) copies.clear()
+                        // Drop the step furthest from this one, never everything: clearing the map
+                        // made every line fall back to its sharp tile and flash.
+                        while (copies.size >= MAX_BLURRED_COPIES) {
+                            copies.remove(copies.keys.maxBy { kotlin.math.abs(it - bucket) })
+                        }
                         copies[bucket] = result.asImageBitmap()
                         BlurWorker.tick.intValue++
                     }
                 }
             }
         }
-        return null
+        // Until the exact step is ready keep showing the closest blurred copy. Falling back to the
+        // sharp tile made a line pop unblurred and then blur again whenever its radius moved to a
+        // new step (for example when focus moves to the next line).
+        return copies.entries.minByOrNull { kotlin.math.abs(it.key - bucket) }?.value
     }
 
     fun DrawScope.draw(alpha: Float = 1f, blurPx: Float = 0f) {
@@ -430,6 +438,92 @@ internal fun prepareLineRaster(
     return PreparedLineRaster(
         line.rows.map { PreparedRowLayers(density, direction, it, color, paints, tileCache) },
     )
+}
+
+private const val MAX_BLURRED_COPIES = 6
+
+/** Transparent margin around a caption raster so the blur can spill past the glyph edges. */
+private const val CAPTION_BLUR_PAD = 24
+
+/**
+ * Pre-blurred raster of one caption (translation or pronunciation line) for the optimised blur
+ * path. Main lyric text is drawn from blurred atlas tiles, but captions are drawn as live text and
+ * so stayed sharp. The caption is rendered once into a software bitmap and blurred on the shared
+ * worker, exactly like the tiles, and the closest finished blur step is shown while a new one is
+ * computed so the caption never pops back to sharp.
+ */
+internal class CaptionBlurCache {
+    private var layoutRef: TextLayoutResult? = null
+    private var colorRef: Color = Color.Unspecified
+    private var source: ImageBitmap? = null
+    private var copies = HashMap<Int, ImageBitmap>()
+    private val pending = HashSet<Int>()
+    private var generation = 0
+    private val paint = Paint().apply { filterQuality = FilterQuality.Low }
+
+    /** Draws the blurred caption and returns true, or false if none is available yet. */
+    fun DrawScope.drawBlurred(layout: TextLayoutResult, color: Color, blurPx: Float): Boolean {
+        BlurWorker.tick.intValue
+        if (layoutRef !== layout || colorRef != color) {
+            layoutRef = layout
+            colorRef = color
+            source = null
+            copies = HashMap()
+            pending.clear()
+            generation++
+        }
+        val width = layout.size.width + 2 * CAPTION_BLUR_PAD
+        val height = layout.size.height + 2 * CAPTION_BLUR_PAD
+        if (layout.size.width <= 0 || layout.size.height <= 0) return false
+        val sigma = minOf(blurPx, CAPTION_BLUR_PAD * 0.6f)
+        val bucket = (sigma / LEGACY_BLUR_STEP_PX).roundToInt().coerceAtLeast(1)
+        if (copies[bucket] == null && pending.add(bucket)) {
+            val image =
+                source
+                    ?: ImageBitmap(width, height).also { target ->
+                        CanvasDrawScope()
+                            .draw(this, layoutDirection, Canvas(target), Size(width.toFloat(), height.toFloat())) {
+                                translate(CAPTION_BLUR_PAD.toFloat(), CAPTION_BLUR_PAD.toFloat()) {
+                                    drawText(layout, color)
+                                }
+                            }
+                        source = target
+                    }
+            val atlas = image.asAndroidBitmap()
+            val scheduledFor = generation
+            val target = copies
+            BlurWorker.executor.execute {
+                val result =
+                    runCatching {
+                        blurAtlasRegion(atlas, 0, 0, width, height, bucket * LEGACY_BLUR_STEP_PX)
+                    }.getOrNull()
+                BlurWorker.mainHandler.post {
+                    if (scheduledFor != generation) return@post
+                    pending.remove(bucket)
+                    if (result != null) {
+                        while (target.size >= MAX_BLURRED_COPIES) {
+                            target.remove(target.keys.maxBy { kotlin.math.abs(it - bucket) })
+                        }
+                        target[bucket] = result.asImageBitmap()
+                        BlurWorker.tick.intValue++
+                    }
+                }
+            }
+        }
+        val blurred =
+            copies[bucket] ?: copies.entries.minByOrNull { kotlin.math.abs(it.key - bucket) }?.value
+                ?: return false
+        paint.alpha = 1f
+        drawContext.canvas.drawImageRect(
+            blurred,
+            IntOffset.Zero,
+            IntSize(blurred.width, blurred.height),
+            IntOffset(-CAPTION_BLUR_PAD, -CAPTION_BLUR_PAD),
+            IntSize(width, height),
+            paint,
+        )
+        return true
+    }
 }
 
 private object BlurWorker {

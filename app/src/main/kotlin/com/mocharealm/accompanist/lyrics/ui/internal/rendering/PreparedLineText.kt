@@ -17,7 +17,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
+import com.mocharealm.accompanist.lyrics.ui.internal.effects.LEGACY_BLUR_STEP_PX
 import com.mocharealm.accompanist.lyrics.ui.internal.effects.LocalLyricsLineBlur
+import com.mocharealm.accompanist.lyrics.ui.internal.effects.tileBlurActive
 import com.mocharealm.accompanist.lyrics.ui.internal.effects.LyricsReveal
 import com.mocharealm.accompanist.lyrics.ui.internal.effects.LyricsRevealProgress
 import com.mocharealm.accompanist.lyrics.ui.internal.effects.LyricsRevealSpring
@@ -279,35 +281,60 @@ internal fun PreparedLineText(
                                 with(density) { layout.size.height.toDp() },
                             ).drawWithCache {
                                 val litRight = FloatArray(layout.lineCount)
+                                val blurCache = CaptionBlurCache()
                                 onDrawBehind {
+                                    val blur = env.lineBlur()
+                                    if (blur >= LEGACY_BLUR_STEP_PX / 2f && tileBlurActive()) {
+                                        // Blurred lines are static (unsung or finished), so one tint
+                                        // stands in for the sweep.
+                                        val tint =
+                                            if (lineTime(env, prepared) == Int.MAX_VALUE)
+                                                env.paints.phoneticLitColor
+                                            else env.paints.phoneticUnlitColor
+                                        if (with(blurCache) { drawBlurred(layout, tint, blur) })
+                                            return@onDrawBehind
+                                    }
                                     drawPhoneticSweep(
                                         layout, sweep, lineTime(env, prepared), env.paints, litRight,
                                     )
                                 }
                             }
                         )
-                    else Canvas(
-                        Modifier.size(
-                            with(density) { layout.size.width.toDp() },
-                            with(density) { layout.size.height.toDp() },
-                        )
-                    ) {
-                        drawText(layout, paints.phoneticColor)
+                    else {
+                        val blurCache = remember { CaptionBlurCache() }
+                        Canvas(
+                            Modifier.size(
+                                with(density) { layout.size.width.toDp() },
+                                with(density) { layout.size.height.toDp() },
+                            )
+                        ) {
+                            val blur = env.lineBlur()
+                            if (
+                                blur >= LEGACY_BLUR_STEP_PX / 2f && tileBlurActive() &&
+                                    with(blurCache) { drawBlurred(layout, paints.phoneticColor, blur) }
+                            ) return@Canvas
+                            drawText(layout, paints.phoneticColor)
+                        }
                     }
                 }
             }
             prepared.translation?.let { layout ->
                 LyricsReveal(showTranslation, keepContent = true) {
+                    val blurCache = remember { CaptionBlurCache() }
                     Canvas(
                         Modifier.size(
                             with(density) { layout.size.width.toDp() },
                             with(density) { layout.size.height.toDp() },
                         )
                     ) {
-                        drawText(
-                            layout,
-                            activeColor.copy(alpha = activeColor.alpha * FocusedRowUnlitAlpha),
-                        )
+                        val tint =
+                            activeColor.copy(alpha = activeColor.alpha * FocusedRowUnlitAlpha)
+                        val blur = env.lineBlur()
+                        if (
+                            blur >= LEGACY_BLUR_STEP_PX / 2f && tileBlurActive() &&
+                                with(blurCache) { drawBlurred(layout, tint, blur) }
+                        ) return@Canvas
+                        drawText(layout, tint)
                     }
                 }
             }

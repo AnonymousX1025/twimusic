@@ -56,7 +56,7 @@ import app.vitune.android.LocalPlayerAwareWindowInsets
 import app.vitune.android.R
 import app.vitune.android.ui.components.themed.Header
 import app.vitune.android.ui.components.themed.NumberFieldDialog
-import app.vitune.android.ui.components.themed.PrimaryButton
+import app.vitune.android.ui.components.themed.PrimaryActionButton
 import app.vitune.android.ui.components.themed.Scaffold
 import app.vitune.android.ui.components.themed.Slider
 import app.vitune.android.ui.components.themed.Switch
@@ -145,7 +145,7 @@ fun SettingsScreen() {
                         }
                     }
 
-                    PrimaryButton(
+                    PrimaryActionButton(
                         icon = R.drawable.search,
                         onClick = { isSearchPageOpen = true },
                         modifier = Modifier
