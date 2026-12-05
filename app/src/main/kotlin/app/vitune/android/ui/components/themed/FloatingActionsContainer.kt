@@ -224,18 +224,41 @@ private fun BoxScope.ExpressiveFloatingActions(
         ) {
             Surface(
                 onClick = { coroutineScope.launch { onScrollToTop?.invoke() } },
-                shape = CircleShape,
+                shape = RoundedCornerShape(22.dp),
                 color = colorPalette.background2,
                 contentColor = colorPalette.text,
                 shadowElevation = 3.dp,
-                modifier = Modifier.size(SMALL_FAB)
+                // Only the width animates, growing to the left away from the search button
+                // (which stays anchored at the end), so the two never overlap or clip.
+                modifier = Modifier
+                    .height(SMALL_FAB)
+                    .animateContentSize(tween(200, easing = FastOutSlowInEasing))
             ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .defaultMinSize(minWidth = SMALL_FAB)
+                        .padding(horizontal = if (towardTop) 20.dp else 0.dp)
+                ) {
                     Icon(
                         painter = painterResource(getAppIcon(scrollIcon ?: R.drawable.chevron_up)),
                         contentDescription = stringResource(R.string.scroll_to_top),
                         modifier = Modifier.size(24.dp)
                     )
+                    if (towardTop) {
+                        BasicText(
+                            text = stringResource(R.string.scroll_to_top),
+                            maxLines = 1,
+                            softWrap = false,
+                            style = typography.xs.copy(
+                                color = colorPalette.text,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            modifier = Modifier.padding(start = 8.dp)
+                        )
+                    }
                 }
             }
         }
