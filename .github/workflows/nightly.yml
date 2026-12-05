@@ -1,0 +1,42 @@
+name: Nightly Build
+
+# Manual only: Actions -> Nightly Build -> Run workflow. Builds the optimised "nightly" variant
+# (release settings: R8 + resource shrinking), which scrolls far smoother than a debug build.
+# It installs next to the normal app as "TwiMusic Nightly".
+on:
+  workflow_dispatch:
+
+jobs:
+  nightly:
+    name: Build Nightly APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'oracle'
+          java-version: '25'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: false
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Build Nightly APK
+        env:
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+        run: ./gradlew assembleNightly --stacktrace
+
+      - name: Upload Nightly APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-nightly
+          path: app/build/outputs/apk/nightly/*universal*.apk
+          if-no-files-found: error
