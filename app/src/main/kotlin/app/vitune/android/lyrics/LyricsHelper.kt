@@ -2,6 +2,7 @@ package app.vitune.android.lyrics
 
 import android.content.Context
 import android.util.LruCache
+import androidx.media3.common.MediaItem
 import app.vitune.android.Database
 import app.vitune.android.models.Lyrics
 import app.vitune.android.preferences.LyricsPreferences
@@ -64,7 +65,8 @@ object LyricsHelper {
         title: String,
         artist: String,
         durationSeconds: Int,
-        album: String? = null
+        album: String? = null,
+        mediaItem: MediaItem? = null
     ) {
         if (videoId.isBlank() || title.isBlank()) return
         val existing = runCatching { Database.lyrics(videoId).firstOrNull() }.getOrNull()
@@ -115,13 +117,16 @@ object LyricsHelper {
 
         if (fixed.isNotBlank() || synced.isNotBlank()) {
             transaction {
-                Database.upsert(
-                    Lyrics(
-                        songId = videoId,
-                        fixed = fixed,
-                        synced = synced
+                runCatching {
+                    mediaItem?.let(Database::insert)
+                    Database.upsert(
+                        Lyrics(
+                            songId = videoId,
+                            fixed = fixed,
+                            synced = synced
+                        )
                     )
-                )
+                }
             }
         }
     }

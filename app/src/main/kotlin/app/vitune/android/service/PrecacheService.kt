@@ -327,7 +327,8 @@ class PrecacheService : DownloadService(
                 title = title,
                 artist = artist,
                 durationSeconds = durationSeconds,
-                album = metadata.albumTitle?.toString()
+                album = metadata.albumTitle?.toString(),
+                mediaItem = mediaItem
             )
         }
     }
