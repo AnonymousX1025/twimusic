@@ -94,7 +94,7 @@ private class ParsedLines(
     val chunks: List<List<LineChunk>>
 )
 
-private data class LineCursor(val line: Int, val chunk: Int, val revealed: Int)
+private data class LineCursor(val line: Int, val chunk: Int, val revealed: Int, val done: Boolean)
 
 private class GhostLine(val chunk: LineChunk, val offsetX: Float)
 
@@ -206,7 +206,9 @@ private fun ParsedLines.cursorAt(position: Long): LineCursor? {
     var revealed = 0
     for (time in chunk.wordTimeMs) if (time <= position) revealed++ else break
 
-    return LineCursor(index, chunkIndex, revealed.coerceAtLeast(1))
+    val last = chunk.wordCount - 1
+    val done = position >= chunk.wordTimeMs[last] + chunk.wordDurMs[last]
+    return LineCursor(index, chunkIndex, revealed.coerceAtLeast(1), done)
 }
 
 private fun TextLayoutResult.wordLeft(chunk: LineChunk, word: Int) =
@@ -302,16 +304,34 @@ fun PlayerLyricsLine(
     val glow = remember { Animatable(0f) }
     var glowWord by remember(mediaId) { mutableIntStateOf(-1) }
     val layerPaint = remember { Paint() }
+    var animId by remember(mediaId) { mutableIntStateOf(-1) }
+    var retired by remember(mediaId) { mutableIntStateOf(-1) }
     val lastKey = remember { intArrayOf(-1) }
 
     LaunchedEffect(cursor) {
         val parsed = lines
-        val chunk = cursor?.let { parsed?.chunks?.getOrNull(it.line)?.getOrNull(it.chunk) }
+        val c = cursor
+        val chunk = c?.let { parsed?.chunks?.getOrNull(it.line)?.getOrNull(it.chunk) }
+
+        if (chunk != null && c != null && chunk.key == retired && c.done) {
+            // Already handed over to the finished-line layer; wait for the next line.
+            return@LaunchedEffect
+        }
+        if (chunk?.key != retired) retired = -1
+
         if (chunk?.key != shown?.key) {
             shown?.let { ghost = GhostLine(it, offsetX.value) }
             shown = chunk
         }
-        revealed = cursor?.revealed ?: 0
+        revealed = c?.revealed ?: 0
+
+        // As soon as the last word has been sung the line starts deactivating, instead of
+        // waiting for the next line to push it out.
+        if (chunk != null && c != null && c.done && shown?.key == chunk.key) {
+            ghost = GhostLine(chunk, offsetX.value)
+            retired = chunk.key
+            shown = null
+        }
     }
 
     val currentLayout = remember(shown?.key, textStyle) {
@@ -338,16 +358,17 @@ fun PlayerLyricsLine(
     }
 
     // Slide / re-centre as words arrive, and fade the newest word in.
-    LaunchedEffect(shown?.key, revealed, widthPx, currentLayout) {
+    LaunchedEffect(shown?.key, revealed, widthPx, currentLayout, edgePad) {
         val chunk = shown ?: return@LaunchedEffect
         val layout = currentLayout ?: return@LaunchedEffect
         if (widthPx <= 0) return@LaunchedEffect
 
         val count = if (layout.isRtl()) chunk.wordCount else revealed.coerceIn(1, chunk.wordCount)
         val right = layout.wordRight(chunk, count - 1)
+        val usable = widthPx - 2 * edgePad
         val target =
-            if (right <= widthPx) (widthPx - right) / 2f // grows from the centre
-            else widthPx - right // wider than the screen: keep the newest word at the edge
+            if (right <= usable) edgePad + (usable - right) / 2f // grows from the centre
+            else widthPx - edgePad - right // reached the edges: scroll so the newest word stays in view
         val isNewLine = lastKey[0] != chunk.key
         lastKey[0] = chunk.key
 
@@ -363,6 +384,7 @@ fun PlayerLyricsLine(
             }
             launch {
                 reveal.snapTo(0f)
+                animId = chunk.key * 4096 + (count - 1)
                 reveal.animateTo(1f, tween(revealMs, easing = LinearEasing))
             }
             launch {
@@ -380,17 +402,18 @@ fun PlayerLyricsLine(
     LaunchedEffect(ghost) {
         if (ghost == null) return@LaunchedEffect
         ghostProgress.snapTo(0f)
-        ghostProgress.animateTo(1f, tween(1100, easing = LinearEasing))
+        ghostProgress.animateTo(1f, tween(850, easing = LinearEasing))
     }
 
     val blurCache = remember { CaptionBlurCache() }
     val blurPx = with(density) { 5.dp.toPx() }
     val rise = with(density) { 6.dp.toPx() }
+    val edgePad = with(density) { 20.dp.toPx() }
     val edgeFade = remember {
         Brush.horizontalGradient(
             0f to Color.Transparent,
-            0.08f to Color.Black,
-            0.92f to Color.Black,
+            0.06f to Color.Black,
+            0.94f to Color.Black,
             1f to Color.Transparent
         )
     }
@@ -458,7 +481,9 @@ fun PlayerLyricsLine(
                 val newest = count - 1
                 val newLeft = x + layout.wordLeft(chunk, newest)
                 val newRight = x + layout.wordRight(chunk, newest)
-                val p = reveal.value
+                // Only animate the word the running animation belongs to; until it starts the
+                // newest word stays hidden, which avoids a one-frame flash of the finished state.
+                val p = if (animId == chunk.key * 4096 + newest) reveal.value else 0f
                 val soft = 14.dp.toPx()
 
                 // Words that are already lit.
@@ -484,8 +509,7 @@ fun PlayerLyricsLine(
                     }
                 }
 
-                val lift = (1f - easeOut(p)) * rise * 0.5f
-                val wordTop = top + lift
+                val wordTop = top
                 val right = newRight + soft
                 val width = (right - newLeft).coerceAtLeast(1f)
                 val bounds = Rect(newLeft - 2f, 0f, right + 40f, size.height)
