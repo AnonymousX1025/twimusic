@@ -210,6 +210,7 @@ private fun ClassicControls(
             .padding(horizontal = if (isLandscape) 16.dp else 32.dp)
     ) {
         Spacer(modifier = Modifier.weight(1f))
+        PlayerLyricsLine(mediaId = media.id, enabled = !isShowingLyrics)
         MediaInfo(
             media = media,
             modifier = mediaInfoModifier
@@ -404,6 +405,7 @@ private fun ModernControls(
             .padding(horizontal = if (isLandscape) 16.dp else 32.dp)
     ) {
         Spacer(modifier = Modifier.weight(1f))
+        PlayerLyricsLine(mediaId = media.id, enabled = !isShowingLyrics)
         MediaInfo(
             media = media,
             modifier = mediaInfoModifier
@@ -630,6 +632,8 @@ private fun ExpressiveControls(
             .padding(horizontal = if (isLandscape) 16.dp else 24.dp)
     ) {
         Spacer(modifier = Modifier.weight(1f))
+
+        PlayerLyricsLine(mediaId = media.id, enabled = !isShowingLyrics)
 
         // 1. Song Info Row: Left-aligned Title/Artist & Like Button, with cover art thumbnail sliding in during lyrics
         Row(

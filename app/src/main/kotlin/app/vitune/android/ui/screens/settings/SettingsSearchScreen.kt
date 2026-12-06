@@ -162,6 +162,7 @@ fun SettingsSearchScreen(
         PlayerPreferences.lyricsShine,
         PlayerPreferences.lyricsFade,
         PlayerPreferences.lyricsGlow,
+        PlayerPreferences.lyricsPlayerLine,
         PlayerPreferences.lyricsBouncyScroll,
         PlayerPreferences.lyricsShowTranslation,
         PlayerPreferences.hideLyricsFullscreenButton,
@@ -587,6 +588,14 @@ fun SettingsSearchScreen(
                 tabIndex = 2,
                 onInteract = { PlayerPreferences.lyricsFade = !PlayerPreferences.lyricsFade },
                 trailingContent = { Switch(isChecked = PlayerPreferences.lyricsFade) }
+            ),
+            SearchSettingEntry(
+                title = "Lyrics Line in Player",
+                description = "Current lyric line, word by word, above the song title",
+                categoryName = "Lyrics",
+                tabIndex = 2,
+                onInteract = { PlayerPreferences.lyricsPlayerLine = !PlayerPreferences.lyricsPlayerLine },
+                trailingContent = { Switch(isChecked = PlayerPreferences.lyricsPlayerLine) }
             ),
             SearchSettingEntry(
                 title = "Lyrics Glow Animation",
