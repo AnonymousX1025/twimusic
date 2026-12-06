@@ -156,7 +156,10 @@ private fun buildLines(source: List<LyricsEntry>, background: Boolean): ParsedLi
             return@forEachIndexed
         }
 
-        ends[index] = maxOf(words.last().endMs, entry.time)
+        if (hasRealTimings) {
+            starts[index] = words.first().startMs
+        }
+        ends[index] = maxOf(words.last().endMs, starts[index])
 
         val lineChunks = ArrayList<LineChunk>()
         var current = ArrayList<RawWord>()
@@ -230,23 +233,25 @@ private fun ParsedLines.cursorAt(position: Long): LineCursor? {
     }
     if (index < 0) return null
 
-    val lineChunks = chunks[index]
-    if (lineChunks.isEmpty() || position > ends[index] + LINE_LINGER_MS) return null
-
-    var chunkIndex = 0
-    for (i in lineChunks.indices) {
-        if (lineChunks[i].wordTimeMs[0] <= position) chunkIndex = i else break
+    while (index >= 0) {
+        val lineChunks = chunks[index]
+        if (lineChunks.isNotEmpty() && position <= ends[index] + LINE_LINGER_MS) {
+            var chunkIndex = 0
+            for (i in lineChunks.indices) {
+                if (lineChunks[i].wordTimeMs[0] <= position) chunkIndex = i else break
+            }
+            val chunk = lineChunks[chunkIndex]
+            var revealed = 0
+            for (time in chunk.wordTimeMs) if (time <= position) revealed++ else break
+            if (revealed > 0) {
+                val last = chunk.wordCount - 1
+                val done = position >= chunk.wordTimeMs[last] + chunk.wordDurMs[last]
+                return LineCursor(index, chunkIndex, revealed, done)
+            }
+        }
+        index--
     }
-
-    val chunk = lineChunks[chunkIndex]
-    var revealed = 0
-    for (time in chunk.wordTimeMs) if (time <= position) revealed++ else break
-
-    val last = chunk.wordCount - 1
-    val done = position >= chunk.wordTimeMs[last] + chunk.wordDurMs[last]
-    // Nothing is shown until a word has actually started.
-    if (revealed == 0) return null
-    return LineCursor(index, chunkIndex, revealed, done)
+    return null
 }
 
 private fun TextLayoutResult.wordLeft(chunk: LineChunk, word: Int) =
@@ -317,6 +322,8 @@ fun PlayerLyricsLine(
             Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
                 // The background-vocals row keeps its height for the whole song, so the player
                 // layout never jumps when a background line starts or ends.
+                val blur = PlayerPreferences.lyricsPlayerLineBlur
+                val endAlpha = if (blur) 0.4f else 0f
                 if (pair.background != null) LyricsLane(
                     lines = pair.background,
                     startTime = startTime,
@@ -325,10 +332,10 @@ fun PlayerLyricsLine(
                     style = typography.xs.semiBold,
                     laneHeight = 24.dp,
                     laneAlpha = 0.7f,
-                    ghostEndAlpha = 0.4f,
-                    ghostVanishMs = 1000, // blurred and dimmed for a second, then gone
-                    doneHoldMs = 1000, // stays lit for a second when no other background line follows
-                    blurEnabled = PlayerPreferences.lyricsPlayerLineBlur,
+                    ghostEndAlpha = endAlpha,
+                    ghostVanishMs = 1000, // blurred and dimmed for a second, then faded away
+                    doneHoldMs = 500, // wait half a second before blurring/deactivating
+                    blurEnabled = blur,
                     showGapLoader = false,
                     glowEnabled = false
                 )
@@ -340,10 +347,10 @@ fun PlayerLyricsLine(
                     style = typography.m.semiBold,
                     laneHeight = 38.dp,
                     laneAlpha = 1f,
-                    ghostEndAlpha = 0.4f,
-                    ghostVanishMs = 0,
+                    ghostEndAlpha = endAlpha,
+                    ghostVanishMs = 1500,
                     doneHoldMs = 0,
-                    blurEnabled = PlayerPreferences.lyricsPlayerLineBlur,
+                    blurEnabled = blur,
                     showGapLoader = true,
                     glowEnabled = PlayerPreferences.lyricsGlow
                 )
@@ -397,7 +404,7 @@ private fun LyricsLane(
             delay(
                 when {
                     !visible -> 1000L
-                    player.isPlaying -> 50L
+                    player.isPlaying -> 16L
                     else -> 350L
                 }
             )
@@ -476,10 +483,11 @@ private fun LyricsLane(
         // to where a finished line rests, so long lines get to shift before they are blurred.
         if (chunk != null && c != null && c.done && shown?.key == chunk.key) {
             var room = chunk.nextStartMs - chunk.endMs
-            // Background lines stay lit a moment when nothing follows them straight away.
-            if (doneHoldMs > 0 && room > doneHoldMs) {
-                delay(doneHoldMs.toLong())
-                room -= doneHoldMs
+            // Background lines stay lit for doneHoldMs before blurring/deactivating.
+            if (doneHoldMs > 0 && room > 0) {
+                val hold = minOf(doneHoldMs.toLong(), room)
+                delay(hold)
+                room -= hold
             }
             val duration = if (chunk.nextStartMs == Long.MAX_VALUE) 850
             else room.coerceIn(240L, 850L).toInt()
@@ -690,9 +698,13 @@ private fun LyricsLane(
                     val s = 1f - 0.06f * FastOutSlowInEasing.transform(p)
                     scaleX = s
                     scaleY = s
-                    // Dims quickly (done by 40%) so two lines are never both bright for long.
-                    alpha = (1f - (1f - ghostEndAlpha) *
-                        FastOutSlowInEasing.transform((p / 0.4f).coerceIn(0f, 1f))) *
+                    // Dims quickly (done by 40%) when blur is on; when blur is off, fade smoothly to 0.
+                    val dimCurve = if (blurEnabled) {
+                        FastOutSlowInEasing.transform((p / 0.4f).coerceIn(0f, 1f))
+                    } else {
+                        FastOutSlowInEasing.transform(p)
+                    }
+                    alpha = (1f - (1f - ghostEndAlpha) * dimCurve) *
                         (if (own) ghostFade.value else 1f)
                 }
         ) {
