@@ -384,11 +384,12 @@ private fun LyricsLane(
     val binder = LocalPlayerServiceBinder.current
     val view = LocalView.current
     val density = LocalDensity.current
-    val edgePad = with(density) { 20.dp.toPx() }
+    val edgePad = with(density) { 24.dp.toPx() }
     val (colorPalette, _) = LocalAppearance.current
 
     var cursor by remember(mediaId, lines) { mutableStateOf<LineCursor?>(null) }
     var gap by remember(mediaId, lines) { mutableStateOf<LongArray?>(null) }
+    var isPlaying by remember(binder, active) { mutableStateOf(binder?.player?.isPlaying == true) }
 
     // Poll the position coarsely. Between words nothing is recomposed or redrawn.
     LaunchedEffect(binder, lines, active, startTime) {
@@ -396,10 +397,13 @@ private fun LyricsLane(
         if (!active || player == null) {
             cursor = null
             gap = null
+            isPlaying = false
             return@LaunchedEffect
         }
         while (isActive) {
             val visible = view.isShown
+            val playing = player.isPlaying
+            if (isPlaying != playing) isPlaying = playing
             if (visible) {
                 val position = player.currentPosition - startTime
                 val next = lines.cursorAt(position)
@@ -410,8 +414,8 @@ private fun LyricsLane(
             delay(
                 when {
                     !visible -> 1000L
-                    player.isPlaying -> 16L
-                    else -> 350L
+                    playing -> 16L
+                    else -> 80L
                 }
             )
         }
@@ -508,7 +512,7 @@ private fun LyricsLane(
     val currentLayout = remember(shown?.key, style) { shown?.let(measureChunk) }
     val ghostLayout = remember(ghost?.chunk?.key, style) { ghost?.let { measureChunk(it.chunk) } }
 
-    LaunchedEffect(shown?.key) {
+    LaunchedEffect(shown?.key, isPlaying) {
         val chunk = shown ?: return@LaunchedEffect
         val startMs = chunk.wordTimeMs[0]
         val endMs = chunk.endMs
@@ -518,12 +522,14 @@ private fun LyricsLane(
         val progress = ((now - startMs).toFloat() / totalMs).coerceIn(0f, 1f)
         val startScale = 1.04f - 0.06f * progress
         activeScale.snapTo(startScale)
-        val remainingMs = ((1f - progress) * totalMs).toInt().coerceAtLeast(1)
-        activeScale.animateTo(0.98f, tween(remainingMs, easing = LinearEasing))
+        if (isPlaying) {
+            val remainingMs = ((1f - progress) * totalMs).toInt().coerceAtLeast(1)
+            activeScale.animateTo(0.98f, tween(remainingMs, easing = LinearEasing))
+        }
     }
 
     // Scroll / re-centre as words arrive and wipe the newest word in.
-    LaunchedEffect(shown?.key, revealed, widthPx, currentLayout, edgePad) {
+    LaunchedEffect(shown?.key, revealed, widthPx, currentLayout, edgePad, isPlaying) {
         val chunk = shown ?: return@LaunchedEffect
         val layout = currentLayout ?: return@LaunchedEffect
         if (widthPx <= 0) return@LaunchedEffect
@@ -547,9 +553,10 @@ private fun LyricsLane(
             val elapsed = (now - chunk.wordTimeMs[0]).coerceAtLeast(0L)
             coroutineScope {
                 launch {
-                    reveal.snapTo(0f)
+                    val lineFadeProgress = (elapsed.toFloat() / 250f).coerceIn(0f, 1f)
+                    reveal.snapTo(if (isPlaying) 0f else lineFadeProgress)
                     animId = chunk.key * 4096
-                    reveal.animateTo(1f, tween(250, easing = LinearEasing))
+                    if (isPlaying) reveal.animateTo(1f, tween(250, easing = LinearEasing))
                 }
                 launch {
                     if (right <= usable) {
@@ -563,11 +570,13 @@ private fun LyricsLane(
                         val done = ((elapsed - scrollStart).toFloat() / scrollMs).coerceIn(0f, 1f)
                         offsetX.snapTo(startX + (endX - startX) * done)
                         positionedKey = chunk.key
-                        if (elapsed < scrollStart) delay(scrollStart - elapsed)
-                        offsetX.animateTo(
-                            endX,
-                            tween(((1f - done) * scrollMs).toInt().coerceAtLeast(1), easing = LinearEasing)
-                        )
+                        if (isPlaying) {
+                            if (elapsed < scrollStart) delay(scrollStart - elapsed)
+                            offsetX.animateTo(
+                                endX,
+                                tween(((1f - done) * scrollMs).toInt().coerceAtLeast(1), easing = LinearEasing)
+                            )
+                        }
                     }
                 }
             }
@@ -577,28 +586,24 @@ private fun LyricsLane(
         val isLongWord = glowEnabled && chunk.wordLong[count - 1]
         // The wipe lasts as long as the word is sung. Starting it from the real position (not
         // from when we noticed the word) keeps it in sync despite the polling delay.
-        val wordMs = chunk.wordDurMs[count - 1].coerceAtLeast(120L)
+        val wordMs = chunk.wordDurMs[count - 1].coerceAtLeast(40L)
         val lag = now - chunk.wordTimeMs[count - 1]
-        val startProgress = (lag.toFloat() / wordMs).coerceIn(0f, 0.9f)
-        val remaining = (wordMs * (1f - startProgress)).toInt().coerceAtLeast(60)
+        val startProgress = (lag.toFloat() / wordMs).coerceIn(0f, 0.95f)
+        val remaining = (wordMs * (1f - startProgress)).toInt().coerceAtLeast(25)
 
         coroutineScope {
             launch {
-                if (isNewLine) {
+                if (isNewLine || !isPlaying) {
                     offsetX.snapTo(target)
                     positionedKey = chunk.key
-                }
-                // A critically damped spring keeps its velocity when it is retargeted by the
-                // next word, so fast lyrics glide instead of speeding up and braking per word.
-                else {
+                } else {
                     positionedKey = chunk.key
                     offsetX.animateTo(
                         target,
                         spring(
                             dampingRatio = Spring.DampingRatioNoBouncy,
-                            // Follow the pace of the lyrics: stiffer for quick words so the line never
-                            // lags behind them, soft for slow ones so it stays smooth.
-                            stiffness = (54000f / wordMs.coerceIn(135L, 600L)).coerceIn(90f, 400f)
+                            // Keep up with fast lyrics so the newest word is never clipped on the right edge.
+                            stiffness = (180000f / wordMs.coerceIn(60L, 500L)).coerceIn(220f, 3000f)
                         )
                     )
                 }
@@ -606,7 +611,7 @@ private fun LyricsLane(
             launch {
                 reveal.snapTo(startProgress)
                 animId = chunk.key * 4096 + (count - 1)
-                reveal.animateTo(1f, tween(remaining, easing = LinearEasing))
+                if (isPlaying) reveal.animateTo(1f, tween(remaining, easing = LinearEasing))
             }
             launch {
                 if (isNewLine) {
@@ -625,7 +630,7 @@ private fun LyricsLane(
                     glow.snapTo(0f)
                     glowWord = if (isLongWord) count - 1 else -1
                 }
-                if (isLongWord) glow.animateTo(1f, tween(remaining, easing = FastOutSlowInEasing))
+                if (isLongWord && isPlaying) glow.animateTo(1f, tween(remaining, easing = FastOutSlowInEasing))
             }
         }
     }
