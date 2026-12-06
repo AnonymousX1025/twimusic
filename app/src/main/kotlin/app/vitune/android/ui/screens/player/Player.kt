@@ -1667,6 +1667,18 @@ fun Player(
                     .align(Alignment.BottomCenter)
             }
 
+            if (!playerBottomSheetState.collapsed) {
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            indication = null,
+                            interactionSource = remember { MutableInteractionSource() },
+                            onClick = { playerBottomSheetState.collapseSoft() }
+                        )
+                )
+            }
+
             AnimatedVisibility(
                 visible = !isLandscape || !isLyricsFullscreen,
                 enter = expandHorizontally(animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing)) +
