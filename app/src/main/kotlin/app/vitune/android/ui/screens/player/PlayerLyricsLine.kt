@@ -222,7 +222,9 @@ private fun ParsedLines.cursorAt(position: Long): LineCursor? {
 
     val last = chunk.wordCount - 1
     val done = position >= chunk.wordTimeMs[last] + chunk.wordDurMs[last]
-    return LineCursor(index, chunkIndex, revealed.coerceAtLeast(1), done)
+    // Nothing is shown until a word has actually started.
+    if (revealed == 0) return null
+    return LineCursor(index, chunkIndex, revealed, done)
 }
 
 private fun TextLayoutResult.wordLeft(chunk: LineChunk, word: Int) =
@@ -301,6 +303,7 @@ fun PlayerLyricsLine(
                     style = typography.xs.semiBold,
                     laneHeight = 24.dp,
                     laneAlpha = 0.7f,
+                    ghostEndAlpha = 0f, // background lines vanish completely when done
                     glowEnabled = false
                 )
                 LyricsLane(
@@ -311,6 +314,7 @@ fun PlayerLyricsLine(
                     style = typography.m.semiBold,
                     laneHeight = 38.dp,
                     laneAlpha = 1f,
+                    ghostEndAlpha = 0.4f,
                     glowEnabled = PlayerPreferences.lyricsGlow
                 )
             }
@@ -327,6 +331,7 @@ private fun LyricsLane(
     style: TextStyle,
     laneHeight: Dp,
     laneAlpha: Float,
+    ghostEndAlpha: Float,
     glowEnabled: Boolean
 ) {
     val binder = LocalPlayerServiceBinder.current
@@ -361,7 +366,7 @@ private fun LyricsLane(
     }
 
     val measurer = rememberTextMeasurer()
-    val textColor = colorPalette.text
+    val textColor = colorPalette.text.copy(alpha = laneAlpha)
 
     var shown by remember(mediaId, lines) { mutableStateOf<LineChunk?>(null) }
     var ghost by remember(mediaId, lines) { mutableStateOf<GhostLine?>(null) }
@@ -491,7 +496,6 @@ private fun LyricsLane(
 
     val blurCache = remember { CaptionBlurCache() }
     val blurPx = with(density) { 5.dp.toPx() }
-    val rise = with(density) { 6.dp.toPx() }
     val edgeFade = remember {
         Brush.horizontalGradient(
             0f to Color.Transparent,
@@ -507,8 +511,10 @@ private fun LyricsLane(
             .height(laneHeight)
             .onSizeChanged { widthPx = it.width }
             .graphicsLayer {
-                compositingStrategy = CompositingStrategy.Offscreen
-                alpha = laneAlpha
+                // An offscreen layer is only needed for the edge fade, i.e. while text overflows.
+                compositingStrategy =
+                    if (offsetX.value < 0f || (ghost?.offsetX ?: 0f) < 0f) CompositingStrategy.Offscreen
+                    else CompositingStrategy.Auto
             }
             .drawWithContent {
                 drawContent()
@@ -518,33 +524,30 @@ private fun LyricsLane(
                 }
             }
     ) {
-        // Finished line. Phase 1 (0-45%): slowly shrinks a touch while still sharp. Phase 2
-        // (40-55%): the cached blur fades in. Phase 3 (50-100%): shrinks a little more and dims,
-        // starting quick and settling. It never gets smaller than ~94%.
+        // Finished line: scales down a little and dims; halfway through, the sharp text is
+        // swapped for the cached CPU blur (computed off-thread from the start, so it is ready).
+        // Background lines dim all the way to nothing.
         Canvas(
             modifier = Modifier
                 .matchParentSize()
                 .graphicsLayer {
                     val p = ghostProgress.value
-                    val early = easeOut((p / 0.45f).coerceIn(0f, 1f))
-                    val late = FastOutSlowInEasing.transform(((p - 0.5f) / 0.5f).coerceIn(0f, 1f))
-                    val s = 1f - 0.02f * early - 0.035f * late
+                    val s = 1f - 0.06f * FastOutSlowInEasing.transform(p)
                     scaleX = s
                     scaleY = s
-                    alpha = 1f - 0.62f * late
-                    translationY = rise * 0.6f * late
+                    alpha = 1f - (1f - ghostEndAlpha) * p
                 }
         ) {
             val g = ghost ?: return@Canvas
             val layout = ghostLayout ?: return@Canvas
             val p = ghostProgress.value
-            val mix = ((p - 0.4f) / 0.15f).coerceIn(0f, 1f)
             val top = (size.height - layout.size.height) / 2f
             translate(left = g.offsetX, top = top) {
-                // Always asks for the blur so it is ready (computed off-thread) by phase 2.
-                val blurred = with(blurCache) { drawBlurred(layout, textColor, blurPx, mix) }
-                val sharpAlpha = if (blurred) 1f - mix else 1f
-                if (sharpAlpha > 0f) drawText(layout, color = textColor, alpha = sharpAlpha)
+                val useBlur = p >= 0.5f
+                val blurred = with(blurCache) {
+                    drawBlurred(layout, textColor, blurPx, if (useBlur) 1f else 0f)
+                }
+                if (!(useBlur && blurred)) drawText(layout, color = textColor)
             }
         }
 
