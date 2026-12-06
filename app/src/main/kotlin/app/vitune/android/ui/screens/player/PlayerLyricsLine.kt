@@ -104,7 +104,7 @@ private class ParsedLines(
 
 private data class LineCursor(val line: Int, val chunk: Int, val revealed: Int, val done: Boolean)
 
-private class GhostLine(val chunk: LineChunk, val offsetX: Float, val durMs: Int)
+private class GhostLine(val chunk: LineChunk, val offsetX: Float, val durMs: Int, val holdMs: Int)
 
 private class RawWord(val text: String, val startMs: Long, val endMs: Long, val trailingSpace: Boolean)
 
@@ -304,6 +304,7 @@ fun PlayerLyricsLine(
                     laneHeight = 24.dp,
                     laneAlpha = 0.7f,
                     ghostEndAlpha = 0f, // background lines vanish completely when done
+                    ghostHoldMs = 500, // ...but only after staying readable for half a second
                     glowEnabled = false
                 )
                 LyricsLane(
@@ -315,6 +316,7 @@ fun PlayerLyricsLine(
                     laneHeight = 38.dp,
                     laneAlpha = 1f,
                     ghostEndAlpha = 0.4f,
+                    ghostHoldMs = 0,
                     glowEnabled = PlayerPreferences.lyricsGlow
                 )
             }
@@ -332,6 +334,7 @@ private fun LyricsLane(
     laneHeight: Dp,
     laneAlpha: Float,
     ghostEndAlpha: Float,
+    ghostHoldMs: Int,
     glowEnabled: Boolean
 ) {
     val binder = LocalPlayerServiceBinder.current
@@ -376,6 +379,7 @@ private fun LyricsLane(
     val offsetX = remember { Animatable(0f) }
     val reveal = remember { Animatable(1f) }
     val ghostProgress = remember { Animatable(1f) }
+    var ghostAnimFor by remember(mediaId, lines) { mutableStateOf<GhostLine?>(null) }
     val glow = remember { Animatable(0f) }
     var glowWord by remember(mediaId, lines) { mutableIntStateOf(-1) }
     val layerPaint = remember { Paint() }
@@ -395,7 +399,7 @@ private fun LyricsLane(
 
         if (chunk?.key != shown?.key) {
             // Pushed out by the next line (or by a gap): fade the old one out quickly.
-            shown?.let { ghost = GhostLine(it, offsetX.value, 320) }
+            shown?.let { ghost = GhostLine(it, offsetX.value, 320, 0) }
             shown = chunk
         }
         revealed = c?.revealed ?: 0
@@ -406,7 +410,7 @@ private fun LyricsLane(
             val gap = chunk.nextStartMs - chunk.endMs
             val duration = if (chunk.nextStartMs == Long.MAX_VALUE) 850
             else gap.coerceIn(320L, 850L).toInt()
-            ghost = GhostLine(chunk, offsetX.value, duration)
+            ghost = GhostLine(chunk, offsetX.value, duration, ghostHoldMs)
             retired = chunk.key
             shown = null
         }
@@ -491,8 +495,16 @@ private fun LyricsLane(
     LaunchedEffect(ghost) {
         val g = ghost ?: return@LaunchedEffect
         ghostProgress.snapTo(0f)
+        ghostAnimFor = g
+        if (g.holdMs > 0) delay(g.holdMs.toLong())
         ghostProgress.animateTo(1f, tween(g.durMs, easing = LinearEasing))
     }
+
+    // Edge fade is needed whenever either line is wider than the lane (decided from the measured
+    // widths, not from transient offsets, so the layer and the mask always agree).
+    val overflowing = widthPx > 0 &&
+        ((currentLayout?.size?.width ?: 0) > widthPx - 2 * edgePad ||
+            (ghostLayout?.size?.width ?: 0) > widthPx - 2 * edgePad)
 
     val blurCache = remember { CaptionBlurCache() }
     val blurPx = with(density) { 5.dp.toPx() }
@@ -513,13 +525,12 @@ private fun LyricsLane(
             .graphicsLayer {
                 // An offscreen layer is only needed for the edge fade, i.e. while text overflows.
                 compositingStrategy =
-                    if (offsetX.value < 0f || (ghost?.offsetX ?: 0f) < 0f) CompositingStrategy.Offscreen
-                    else CompositingStrategy.Auto
+                    if (overflowing) CompositingStrategy.Offscreen else CompositingStrategy.Auto
             }
             .drawWithContent {
                 drawContent()
                 // Soft edges only while text is actually running off the sides.
-                if (offsetX.value < 0f || (ghost?.offsetX ?: 0f) < 0f) {
+                if (overflowing) {
                     drawRect(brush = edgeFade, blendMode = BlendMode.DstIn)
                 }
             }
@@ -531,16 +542,17 @@ private fun LyricsLane(
             modifier = Modifier
                 .matchParentSize()
                 .graphicsLayer {
-                    val p = ghostProgress.value
+                    val p = if (ghostAnimFor === ghost) ghostProgress.value else 0f
                     val s = 1f - 0.06f * FastOutSlowInEasing.transform(p)
                     scaleX = s
                     scaleY = s
-                    alpha = 1f - (1f - ghostEndAlpha) * p
+                    // Dims quickly (done by 40%) so two lines are never both bright for long.
+                    alpha = 1f - (1f - ghostEndAlpha) * FastOutSlowInEasing.transform((p / 0.4f).coerceIn(0f, 1f))
                 }
         ) {
             val g = ghost ?: return@Canvas
             val layout = ghostLayout ?: return@Canvas
-            val p = ghostProgress.value
+            val p = if (ghostAnimFor === g) ghostProgress.value else 0f
             val top = (size.height - layout.size.height) / 2f
             translate(left = g.offsetX, top = top) {
                 val useBlur = p >= 0.5f
