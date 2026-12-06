@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -216,7 +217,13 @@ private fun ClassicControls(
                 .weight(1f)
                 .fillMaxWidth()
         ) {
-            PlayerLyricsLine(mediaId = media.id, enabled = !isShowingLyrics)
+            // Measured without the (often tiny) height limit of the spacer, then bottom-aligned,
+            // so it overflows upwards instead of being squeezed flat.
+            PlayerLyricsLine(
+                mediaId = media.id,
+                enabled = !isShowingLyrics,
+                modifier = Modifier.wrapContentHeight(align = Alignment.Bottom, unbounded = true)
+            )
         }
         MediaInfo(
             media = media,
@@ -418,7 +425,13 @@ private fun ModernControls(
                 .weight(1f)
                 .fillMaxWidth()
         ) {
-            PlayerLyricsLine(mediaId = media.id, enabled = !isShowingLyrics)
+            // Measured without the (often tiny) height limit of the spacer, then bottom-aligned,
+            // so it overflows upwards instead of being squeezed flat.
+            PlayerLyricsLine(
+                mediaId = media.id,
+                enabled = !isShowingLyrics,
+                modifier = Modifier.wrapContentHeight(align = Alignment.Bottom, unbounded = true)
+            )
         }
         MediaInfo(
             media = media,
@@ -652,7 +665,13 @@ private fun ExpressiveControls(
                 .weight(1f)
                 .fillMaxWidth()
         ) {
-            PlayerLyricsLine(mediaId = media.id, enabled = !isShowingLyrics)
+            // Measured without the (often tiny) height limit of the spacer, then bottom-aligned,
+            // so it overflows upwards instead of being squeezed flat.
+            PlayerLyricsLine(
+                mediaId = media.id,
+                enabled = !isShowingLyrics,
+                modifier = Modifier.wrapContentHeight(align = Alignment.Bottom, unbounded = true)
+            )
         }
 
         // 1. Song Info Row: Left-aligned Title/Artist & Like Button, with cover art thumbnail sliding in during lyrics
