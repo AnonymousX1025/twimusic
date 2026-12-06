@@ -240,6 +240,7 @@ fun PlayerLyricsLine(
     val binder = LocalPlayerServiceBinder.current
     val view = LocalView.current
     val density = LocalDensity.current
+    val edgePad = with(density) { 20.dp.toPx() }
     val (colorPalette, typography) = LocalAppearance.current
 
     val lyrics by produceState<Lyrics?>(initialValue = null, mediaId, active) {
@@ -408,7 +409,6 @@ fun PlayerLyricsLine(
     val blurCache = remember { CaptionBlurCache() }
     val blurPx = with(density) { 5.dp.toPx() }
     val rise = with(density) { 6.dp.toPx() }
-    val edgePad = with(density) { 20.dp.toPx() }
     val edgeFade = remember {
         Brush.horizontalGradient(
             0f to Color.Transparent,
