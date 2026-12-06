@@ -108,7 +108,13 @@ private class ParsedLines(
 
 private data class LineCursor(val line: Int, val chunk: Int, val revealed: Int, val done: Boolean)
 
-private class GhostLine(val chunk: LineChunk, val fromX: Float, val toX: Float, val durMs: Int)
+private class GhostLine(
+    val chunk: LineChunk,
+    val fromX: Float,
+    val toX: Float,
+    val durMs: Int,
+    val fromScale: Float = 0.98f
+)
 
 private class RawWord(val text: String, val startMs: Long, val endMs: Long, val trailingSpace: Boolean)
 
@@ -314,7 +320,7 @@ fun PlayerLyricsLine(
 
     AnimatedVisibility(
         visible = active && parsed != null,
-        enter = fadeIn(tween(250)) + expandVertically(tween(250, easing = FastOutSlowInEasing)),
+        enter = fadeIn(tween(200)) + expandVertically(tween(150, easing = FastOutSlowInEasing)),
         exit = fadeOut(tween(200)) + shrinkVertically(tween(200, easing = FastOutSlowInEasing)),
         modifier = modifier
     ) {
@@ -433,6 +439,7 @@ private fun LyricsLane(
     var widthPx by remember { mutableIntStateOf(0) }
 
     val offsetX = remember { Animatable(0f) }
+    val activeScale = remember { Animatable(1.04f) }
     val reveal = remember { Animatable(1f) }
     val ghostProgress = remember { Animatable(1f) }
     val ghostFade = remember { Animatable(1f) }
@@ -448,6 +455,7 @@ private fun LyricsLane(
     val dots = remember { Animatable(0f) }
     val layerPaint = remember { Paint() }
     var animId by remember(mediaId, lines) { mutableIntStateOf(-1) }
+    var positionedKey by remember(mediaId, lines) { mutableIntStateOf(-1) }
     var retired by remember(mediaId, lines) { mutableIntStateOf(-1) }
     val lastKey = remember { intArrayOf(-1) }
 
@@ -473,7 +481,7 @@ private fun LyricsLane(
 
         if (chunk?.key != shown?.key) {
             // Pushed out by the next line (or by a gap): fade the old one out quickly.
-            shown?.let { ghost = GhostLine(it, offsetX.value, restingOffset(it), 320) }
+            shown?.let { ghost = GhostLine(it, offsetX.value, restingOffset(it), 320, activeScale.value) }
             shown = chunk
         }
         revealed = c?.revealed ?: 0
@@ -491,7 +499,7 @@ private fun LyricsLane(
             }
             val duration = if (chunk.nextStartMs == Long.MAX_VALUE) 850
             else room.coerceIn(240L, 850L).toInt()
-            ghost = GhostLine(chunk, offsetX.value, restingOffset(chunk), duration)
+            ghost = GhostLine(chunk, offsetX.value, restingOffset(chunk), duration, activeScale.value)
             retired = chunk.key
             shown = null
         }
@@ -499,6 +507,20 @@ private fun LyricsLane(
 
     val currentLayout = remember(shown?.key, style) { shown?.let(measureChunk) }
     val ghostLayout = remember(ghost?.chunk?.key, style) { ghost?.let { measureChunk(it.chunk) } }
+
+    LaunchedEffect(shown?.key) {
+        val chunk = shown ?: return@LaunchedEffect
+        val startMs = chunk.wordTimeMs[0]
+        val endMs = chunk.endMs
+        val totalMs = (endMs - startMs).coerceAtLeast(300L)
+        val player = binder?.player
+        val now = if (player != null) player.currentPosition - startTime else startMs
+        val progress = ((now - startMs).toFloat() / totalMs).coerceIn(0f, 1f)
+        val startScale = 1.04f - 0.06f * progress
+        activeScale.snapTo(startScale)
+        val remainingMs = ((1f - progress) * totalMs).toInt().coerceAtLeast(1)
+        activeScale.animateTo(0.98f, tween(remainingMs, easing = LinearEasing))
+    }
 
     // Scroll / re-centre as words arrive and wipe the newest word in.
     LaunchedEffect(shown?.key, revealed, widthPx, currentLayout, edgePad) {
@@ -532,6 +554,7 @@ private fun LyricsLane(
                 launch {
                     if (right <= usable) {
                         offsetX.snapTo(target)
+                        positionedKey = chunk.key
                     } else {
                         val startX = edgePad
                         val endX = widthPx - edgePad - right
@@ -539,6 +562,7 @@ private fun LyricsLane(
                         val scrollMs = (lineMs * 0.76f).toLong().coerceAtLeast(300L)
                         val done = ((elapsed - scrollStart).toFloat() / scrollMs).coerceIn(0f, 1f)
                         offsetX.snapTo(startX + (endX - startX) * done)
+                        positionedKey = chunk.key
                         if (elapsed < scrollStart) delay(scrollStart - elapsed)
                         offsetX.animateTo(
                             endX,
@@ -560,18 +584,24 @@ private fun LyricsLane(
 
         coroutineScope {
             launch {
-                if (isNewLine) offsetX.snapTo(target)
+                if (isNewLine) {
+                    offsetX.snapTo(target)
+                    positionedKey = chunk.key
+                }
                 // A critically damped spring keeps its velocity when it is retargeted by the
                 // next word, so fast lyrics glide instead of speeding up and braking per word.
-                else offsetX.animateTo(
-                    target,
-                    spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        // Follow the pace of the lyrics: stiffer for quick words so the line never
-                        // lags behind them, soft for slow ones so it stays smooth.
-                        stiffness = (54000f / wordMs.coerceIn(135L, 600L)).coerceIn(90f, 400f)
+                else {
+                    positionedKey = chunk.key
+                    offsetX.animateTo(
+                        target,
+                        spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            // Follow the pace of the lyrics: stiffer for quick words so the line never
+                            // lags behind them, soft for slow ones so it stays smooth.
+                            stiffness = (54000f / wordMs.coerceIn(135L, 600L)).coerceIn(90f, 400f)
+                        )
                     )
-                )
+                }
             }
             launch {
                 reveal.snapTo(startProgress)
@@ -695,7 +725,8 @@ private fun LyricsLane(
                 .graphicsLayer {
                     val own = ghostAnimFor === ghost
                     val p = if (own) ghostProgress.value else 0f
-                    val s = 1f - 0.06f * FastOutSlowInEasing.transform(p)
+                    val startScale = ghost?.fromScale ?: 0.98f
+                    val s = startScale + (0.94f - startScale) * FastOutSlowInEasing.transform(p)
                     scaleX = s
                     scaleY = s
                     // Dims quickly (done by 40%) when blur is on; when blur is off, fade smoothly to 0.
@@ -741,9 +772,18 @@ private fun LyricsLane(
 
         // Current line: finished words are lit; the newest one is wiped in left to right with a
         // soft edge and nothing of the following word is ever drawn.
-        Canvas(modifier = Modifier.matchParentSize()) {
+        Canvas(
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    val s = activeScale.value
+                    scaleX = s
+                    scaleY = s
+                }
+        ) {
             val chunk = shown ?: return@Canvas
             val layout = currentLayout ?: return@Canvas
+            if (widthPx <= 0 || positionedKey != chunk.key) return@Canvas
             val x = offsetX.value
             val top = (size.height - layout.size.height) / 2f
 
