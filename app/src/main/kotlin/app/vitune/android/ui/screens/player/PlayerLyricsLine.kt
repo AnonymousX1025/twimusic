@@ -86,7 +86,9 @@ private class LineChunk(
     val wordEnd: IntArray,
     val wordTimeMs: LongArray,
     val wordDurMs: LongArray,
-    val wordLong: BooleanArray
+    val wordLong: BooleanArray,
+    /** True for lines without word timing: shown whole, scrolled across the line if too long. */
+    val lineSynced: Boolean
 ) {
     val wordCount get() = wordTimeMs.size
 
@@ -99,12 +101,14 @@ private class LineChunk(
 private class ParsedLines(
     val starts: LongArray,
     val ends: LongArray,
-    val chunks: List<List<LineChunk>>
+    val chunks: List<List<LineChunk>>,
+    /** Long pauses as [start, end] in ms, where the three-dot loader is shown. */
+    val gaps: List<LongArray>
 )
 
 private data class LineCursor(val line: Int, val chunk: Int, val revealed: Int, val done: Boolean)
 
-private class GhostLine(val chunk: LineChunk, val offsetX: Float, val durMs: Int, val holdMs: Int)
+private class GhostLine(val chunk: LineChunk, val fromX: Float, val toX: Float, val durMs: Int)
 
 private class RawWord(val text: String, val startMs: Long, val endMs: Long, val trailingSpace: Boolean)
 
@@ -122,25 +126,40 @@ private fun buildLines(source: List<LyricsEntry>, background: Boolean): ParsedLi
         starts[index] = entry.time
 
         val hasRealTimings = !entry.words.isNullOrEmpty()
-        val words: List<RawWord> = if (hasRealTimings) {
+        // Background vocals come wrapped in brackets; Apple Music-style display drops them.
+        fun clean(text: String) =
+            if (background) text.replace("(", "").replace(")", "") else text
+
+        var words: List<RawWord> = if (hasRealTimings) {
             entry.words!!.mapNotNull {
-                if (it.text.isBlank()) null
+                val text = clean(it.text).trim()
+                if (text.isEmpty()) null
                 else RawWord(
-                    text = it.text.trim(),
+                    text = text,
                     startMs = (it.startTime * 1000).toLong(),
                     endMs = maxOf((it.startTime * 1000).toLong(), (it.endTime * 1000).toLong()),
                     trailingSpace = it.hasTrailingSpace
                 )
             }
         } else {
-            // Plain line sync: spread the words over the line, weighted by length.
-            val parts = entry.text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-            val total = (nextTime - entry.time).coerceIn(600L, 8000L)
-            val weight = parts.sumOf { it.length + 1 }.coerceAtLeast(1)
-            var cursor = entry.time
-            parts.map { part ->
-                val span = total * (part.length + 1) / weight
-                RawWord(part, cursor, cursor + span, true).also { cursor += span }
+            // Line sync only: one "word" spanning the whole line (no made-up word timing).
+            val text = clean(entry.text).trim()
+            if (text.isEmpty()) emptyList()
+            else listOf(
+                RawWord(text, entry.time, entry.time + (nextTime - entry.time).coerceIn(600L, 8000L), false)
+            )
+        }
+
+        // Providers often give the last word of a line (a held note) almost no duration. If the
+        // next line is close, let that word last until just before it, capped, so it gets its
+        // full wipe and glow instead of flashing by.
+        if (hasRealTimings && words.isNotEmpty()) {
+            val last = words.last()
+            if (nextTime - last.startMs <= 6000L) {
+                val wanted = minOf(nextTime - 60L, last.startMs + 2500L)
+                if (wanted > last.endMs) {
+                    words = words.dropLast(1) + RawWord(last.text, last.startMs, wanted, last.trailingSpace)
+                }
             }
         }
 
@@ -150,7 +169,7 @@ private fun buildLines(source: List<LyricsEntry>, background: Boolean): ParsedLi
             return@forEachIndexed
         }
 
-        ends[index] = if (hasRealTimings) maxOf(words.last().endMs, entry.time) else nextTime
+        ends[index] = maxOf(words.last().endMs, entry.time)
 
         val lineChunks = ArrayList<LineChunk>()
         var current = ArrayList<RawWord>()
@@ -173,7 +192,7 @@ private fun buildLines(source: List<LyricsEntry>, background: Boolean): ParsedLi
                 wordLong[i] = hasRealTimings && wordDur[i] >= LONG_WORD_MS
                 if (word.trailingSpace) sb.append(' ')
             }
-            lineChunks.add(LineChunk(keyCounter++, sb.toString().trimEnd(), wordStart, wordEnd, wordTime, wordDur, wordLong))
+            lineChunks.add(LineChunk(keyCounter++, sb.toString().trimEnd(), wordStart, wordEnd, wordTime, wordDur, wordLong, !hasRealTimings))
             current = ArrayList()
         }
 
@@ -192,8 +211,24 @@ private fun buildLines(source: List<LyricsEntry>, background: Boolean): ParsedLi
     val flat = chunks.flatten()
     for (i in 0 until flat.size - 1) flat[i].nextStartMs = flat[i + 1].wordTimeMs[0]
 
-    return ParsedLines(starts, ends, chunks)
+    // Long pauses (instrumental breaks) for the loader dots: from a moment after a line ends (or
+    // right after the start) until the next line begins.
+    val gaps = ArrayList<LongArray>()
+    if (!background) {
+        var previousEnd = -1L
+        for (i in entries.indices) {
+            if (chunks[i].isEmpty()) continue
+            val from = if (previousEnd < 0) 300L else previousEnd + 800L
+            if (starts[i] - from >= 3500L) gaps.add(longArrayOf(from, starts[i]))
+            previousEnd = ends[i]
+        }
+    }
+
+    return ParsedLines(starts, ends, chunks, gaps)
 }
+
+private fun ParsedLines.gapAt(position: Long): LongArray? =
+    gaps.firstOrNull { position >= it[0] && position < it[1] }
 
 private fun ParsedLines.cursorAt(position: Long): LineCursor? {
     var lo = 0
@@ -303,8 +338,9 @@ fun PlayerLyricsLine(
                     style = typography.xs.semiBold,
                     laneHeight = 24.dp,
                     laneAlpha = 0.7f,
-                    ghostEndAlpha = 0f, // background lines vanish completely when done
-                    ghostHoldMs = 500, // ...but only after staying readable for half a second
+                    ghostEndAlpha = 0.4f,
+                    ghostVanishMs = 1000, // blurred and dimmed for a second, then gone
+                    showGapLoader = false,
                     glowEnabled = false
                 )
                 LyricsLane(
@@ -316,7 +352,8 @@ fun PlayerLyricsLine(
                     laneHeight = 38.dp,
                     laneAlpha = 1f,
                     ghostEndAlpha = 0.4f,
-                    ghostHoldMs = 0,
+                    ghostVanishMs = 0,
+                    showGapLoader = true,
                     glowEnabled = PlayerPreferences.lyricsGlow
                 )
             }
@@ -334,7 +371,8 @@ private fun LyricsLane(
     laneHeight: Dp,
     laneAlpha: Float,
     ghostEndAlpha: Float,
-    ghostHoldMs: Int,
+    ghostVanishMs: Int,
+    showGapLoader: Boolean,
     glowEnabled: Boolean
 ) {
     val binder = LocalPlayerServiceBinder.current
@@ -344,19 +382,24 @@ private fun LyricsLane(
     val (colorPalette, _) = LocalAppearance.current
 
     var cursor by remember(mediaId, lines) { mutableStateOf<LineCursor?>(null) }
+    var gap by remember(mediaId, lines) { mutableStateOf<LongArray?>(null) }
 
     // Poll the position coarsely. Between words nothing is recomposed or redrawn.
     LaunchedEffect(binder, lines, active, startTime) {
         val player = binder?.player
         if (!active || player == null) {
             cursor = null
+            gap = null
             return@LaunchedEffect
         }
         while (isActive) {
             val visible = view.isShown
             if (visible) {
-                val next = lines.cursorAt(player.currentPosition - startTime)
+                val position = player.currentPosition - startTime
+                val next = lines.cursorAt(position)
                 if (next != cursor) cursor = next
+                val currentGap = if (showGapLoader) lines.gapAt(position) else null
+                if (currentGap !== gap) gap = currentGap
             }
             delay(
                 when {
@@ -370,6 +413,19 @@ private fun LyricsLane(
 
     val measurer = rememberTextMeasurer()
     val textColor = colorPalette.text.copy(alpha = laneAlpha)
+    val dotColor = colorPalette.text
+
+    val measureChunk = remember(style, measurer) {
+        { chunk: LineChunk ->
+            measurer.measure(
+                text = chunk.text,
+                style = style,
+                overflow = TextOverflow.Visible,
+                softWrap = false,
+                maxLines = 1
+            )
+        }
+    }
 
     var shown by remember(mediaId, lines) { mutableStateOf<LineChunk?>(null) }
     var ghost by remember(mediaId, lines) { mutableStateOf<GhostLine?>(null) }
@@ -379,13 +435,29 @@ private fun LyricsLane(
     val offsetX = remember { Animatable(0f) }
     val reveal = remember { Animatable(1f) }
     val ghostProgress = remember { Animatable(1f) }
+    val ghostFade = remember { Animatable(1f) }
     var ghostAnimFor by remember(mediaId, lines) { mutableStateOf<GhostLine?>(null) }
     val glow = remember { Animatable(0f) }
     var glowWord by remember(mediaId, lines) { mutableIntStateOf(-1) }
+    // A long word keeps glowing (fading out slowly) after the next word has started.
+    val glowOld = remember { Animatable(0f) }
+    var glowOldWord by remember(mediaId, lines) { mutableIntStateOf(-1) }
+    var glowOldTick by remember(mediaId, lines) { mutableIntStateOf(0) }
+    val dots = remember { Animatable(0f) }
     val layerPaint = remember { Paint() }
     var animId by remember(mediaId, lines) { mutableIntStateOf(-1) }
     var retired by remember(mediaId, lines) { mutableIntStateOf(-1) }
     val lastKey = remember { intArrayOf(-1) }
+
+    // Where a finished line comes to rest: centred if it fits, otherwise showing its end.
+    fun restingOffset(chunk: LineChunk): Float {
+        if (widthPx <= 0) return offsetX.value
+        val layout = measureChunk(chunk)
+        val right = layout.wordRight(chunk, chunk.wordCount - 1)
+        val usable = widthPx - 2 * edgePad
+        return if (right <= usable) edgePad + (usable - right) / 2f
+        else widthPx - edgePad - right
+    }
 
     LaunchedEffect(cursor) {
         val c = cursor
@@ -399,45 +471,26 @@ private fun LyricsLane(
 
         if (chunk?.key != shown?.key) {
             // Pushed out by the next line (or by a gap): fade the old one out quickly.
-            shown?.let { ghost = GhostLine(it, offsetX.value, 320, 0) }
+            shown?.let { ghost = GhostLine(it, offsetX.value, restingOffset(it), 320) }
             shown = chunk
         }
         revealed = c?.revealed ?: 0
 
         // As soon as the last word has been sung the line starts deactivating (blur + dim),
-        // sized to fit in the gap before the next line instead of waiting for it.
+        // sized to fit in the gap before the next line instead of waiting for it. It also glides
+        // to where a finished line rests, so long lines get to shift before they are blurred.
         if (chunk != null && c != null && c.done && shown?.key == chunk.key) {
-            val gap = chunk.nextStartMs - chunk.endMs
+            val room = chunk.nextStartMs - chunk.endMs
             val duration = if (chunk.nextStartMs == Long.MAX_VALUE) 850
-            else gap.coerceIn(320L, 850L).toInt()
-            ghost = GhostLine(chunk, offsetX.value, duration, ghostHoldMs)
+            else room.coerceIn(320L, 850L).toInt()
+            ghost = GhostLine(chunk, offsetX.value, restingOffset(chunk), duration)
             retired = chunk.key
             shown = null
         }
     }
 
-    val currentLayout = remember(shown?.key, style) {
-        shown?.let {
-            measurer.measure(
-                text = it.text,
-                style = style,
-                overflow = TextOverflow.Visible,
-                softWrap = false,
-                maxLines = 1
-            )
-        }
-    }
-    val ghostLayout = remember(ghost?.chunk?.key, style) {
-        ghost?.let {
-            measurer.measure(
-                text = it.chunk.text,
-                style = style,
-                overflow = TextOverflow.Visible,
-                softWrap = false,
-                maxLines = 1
-            )
-        }
-    }
+    val currentLayout = remember(shown?.key, style) { shown?.let(measureChunk) }
+    val ghostLayout = remember(ghost?.chunk?.key, style) { ghost?.let { measureChunk(it.chunk) } }
 
     // Scroll / re-centre as words arrive and wipe the newest word in.
     LaunchedEffect(shown?.key, revealed, widthPx, currentLayout, edgePad) {
@@ -454,14 +507,46 @@ private fun LyricsLane(
         val isNewLine = lastKey[0] != chunk.key
         lastKey[0] = chunk.key
 
+        val player = binder?.player
+        val now = if (player != null) player.currentPosition - startTime else chunk.wordTimeMs[0]
+
+        if (chunk.lineSynced) {
+            // Line-synced lyrics: the whole line is shown at once; long lines are scrolled
+            // across over the length of the line instead.
+            val lineMs = chunk.wordDurMs[0].coerceAtLeast(600L)
+            val elapsed = (now - chunk.wordTimeMs[0]).coerceAtLeast(0L)
+            coroutineScope {
+                launch {
+                    reveal.snapTo(0f)
+                    animId = chunk.key * 4096
+                    reveal.animateTo(1f, tween(250, easing = LinearEasing))
+                }
+                launch {
+                    if (right <= usable) {
+                        offsetX.snapTo(target)
+                    } else {
+                        val startX = edgePad
+                        val endX = widthPx - edgePad - right
+                        val scrollStart = (lineMs * 0.12f).toLong()
+                        val scrollMs = (lineMs * 0.76f).toLong().coerceAtLeast(300L)
+                        val done = ((elapsed - scrollStart).toFloat() / scrollMs).coerceIn(0f, 1f)
+                        offsetX.snapTo(startX + (endX - startX) * done)
+                        if (elapsed < scrollStart) delay(scrollStart - elapsed)
+                        offsetX.animateTo(
+                            endX,
+                            tween(((1f - done) * scrollMs).toInt().coerceAtLeast(1), easing = LinearEasing)
+                        )
+                    }
+                }
+            }
+            return@LaunchedEffect
+        }
+
         val isLongWord = glowEnabled && chunk.wordLong[count - 1]
         // The wipe lasts as long as the word is sung. Starting it from the real position (not
         // from when we noticed the word) keeps it in sync despite the polling delay.
         val wordMs = chunk.wordDurMs[count - 1].coerceAtLeast(120L)
-        val player = binder?.player
-        val lag = if (player != null) {
-            player.currentPosition - startTime - chunk.wordTimeMs[count - 1]
-        } else 0L
+        val lag = now - chunk.wordTimeMs[count - 1]
         val startProgress = (lag.toFloat() / wordMs).coerceIn(0f, 0.9f)
         val remaining = (wordMs * (1f - startProgress)).toInt().coerceAtLeast(60)
 
@@ -481,23 +566,63 @@ private fun LyricsLane(
                 reveal.animateTo(1f, tween(remaining, easing = LinearEasing))
             }
             launch {
-                if (isLongWord) {
-                    if (isNewLine || glowWord != count - 1) glow.snapTo(0f)
-                    glowWord = count - 1
-                    glow.animateTo(1f, tween(remaining, easing = FastOutSlowInEasing))
-                } else if (glow.value > 0f) {
-                    glow.animateTo(0f, tween(500, easing = FastOutSlowInEasing))
+                if (isNewLine) {
+                    glow.snapTo(0f)
+                    glowOld.snapTo(0f)
+                    glowWord = -1
+                    glowOldWord = -1
                 }
+                if (glowWord != count - 1) {
+                    // Hand the previous word's glow to the slow fade-out layer.
+                    if (glowWord >= 0 && glow.value > 0.01f) {
+                        glowOldWord = glowWord
+                        glowOld.snapTo(glow.value)
+                        glowOldTick++
+                    }
+                    glow.snapTo(0f)
+                    glowWord = if (isLongWord) count - 1 else -1
+                }
+                if (isLongWord) glow.animateTo(1f, tween(remaining, easing = FastOutSlowInEasing))
             }
         }
     }
 
+    LaunchedEffect(glowOldTick) {
+        if (glowOldTick > 0) glowOld.animateTo(0f, tween(1400, easing = FastOutSlowInEasing))
+    }
+
     LaunchedEffect(ghost) {
         val g = ghost ?: return@LaunchedEffect
+        ghostFade.snapTo(1f)
         ghostProgress.snapTo(0f)
         ghostAnimFor = g
-        if (g.holdMs > 0) delay(g.holdMs.toLong())
         ghostProgress.animateTo(1f, tween(g.durMs, easing = LinearEasing))
+        // Background lines stay (blurred and dimmed) for a second, then fade away.
+        if (ghostVanishMs > 0) {
+            delay(ghostVanishMs.toLong())
+            ghostFade.animateTo(0f, tween(400, easing = FastOutSlowInEasing))
+        }
+    }
+
+    // Long pause: show the three-dot loader that fills up until the next line starts.
+    LaunchedEffect(gap) {
+        val g = gap
+        if (g == null) {
+            dots.snapTo(0f)
+            return@LaunchedEffect
+        }
+        val player = binder?.player
+        val total = (g[1] - g[0]).coerceAtLeast(1L)
+        val elapsed = if (player != null) player.currentPosition - startTime - g[0] else 0L
+        val start = (elapsed.toFloat() / total).coerceIn(0f, 1f)
+        coroutineScope {
+            // The previous line's blurred ghost makes way for the dots.
+            launch { ghostFade.animateTo(0f, tween(300, easing = FastOutSlowInEasing)) }
+            launch {
+                dots.snapTo(start)
+                dots.animateTo(1f, tween(((1f - start) * total).toInt().coerceAtLeast(1), easing = LinearEasing))
+            }
+        }
     }
 
     // Edge fade is needed whenever either line is wider than the lane (decided from the measured
@@ -537,29 +662,43 @@ private fun LyricsLane(
     ) {
         // Finished line: scales down a little and dims; halfway through, the sharp text is
         // swapped for the cached CPU blur (computed off-thread from the start, so it is ready).
-        // Background lines dim all the way to nothing.
         Canvas(
             modifier = Modifier
                 .matchParentSize()
                 .graphicsLayer {
-                    val p = if (ghostAnimFor === ghost) ghostProgress.value else 0f
+                    val own = ghostAnimFor === ghost
+                    val p = if (own) ghostProgress.value else 0f
                     val s = 1f - 0.06f * FastOutSlowInEasing.transform(p)
                     scaleX = s
                     scaleY = s
                     // Dims quickly (done by 40%) so two lines are never both bright for long.
-                    alpha = 1f - (1f - ghostEndAlpha) * FastOutSlowInEasing.transform((p / 0.4f).coerceIn(0f, 1f))
+                    alpha = (1f - (1f - ghostEndAlpha) *
+                        FastOutSlowInEasing.transform((p / 0.4f).coerceIn(0f, 1f))) *
+                        (if (own) ghostFade.value else 1f)
                 }
         ) {
             val g = ghost ?: return@Canvas
             val layout = ghostLayout ?: return@Canvas
             val p = if (ghostAnimFor === g) ghostProgress.value else 0f
             val top = (size.height - layout.size.height) / 2f
-            translate(left = g.offsetX, top = top) {
+            // It glides from where it was to its resting place during the first part.
+            val shift = FastOutSlowInEasing.transform((p / 0.6f).coerceIn(0f, 1f))
+            val left = g.fromX + (g.toX - g.fromX) * shift
+            val bounds = Rect(0f, 0f, size.width, size.height)
+
+            // Long lines fade out at the lane edges here too (own layer + mask), so the blurred
+            // copy never ends in a hard cut.
+            if (overflowing) drawIntoCanvas { it.saveLayer(bounds, layerPaint) }
+            translate(left = left, top = top) {
                 val useBlur = p >= 0.5f
                 val blurred = with(blurCache) {
                     drawBlurred(layout, textColor, blurPx, if (useBlur) 1f else 0f)
                 }
                 if (!(useBlur && blurred)) drawText(layout, color = textColor)
+            }
+            if (overflowing) {
+                drawRect(brush = edgeFade, blendMode = BlendMode.DstIn)
+                drawIntoCanvas { it.restore() }
             }
         }
 
@@ -570,6 +709,13 @@ private fun LyricsLane(
             val layout = currentLayout ?: return@Canvas
             val x = offsetX.value
             val top = (size.height - layout.size.height) / 2f
+
+            if (chunk.lineSynced) {
+                val fade = if (animId == chunk.key * 4096) reveal.value else 0f
+                if (fade > 0f) drawText(layout, color = textColor, topLeft = Offset(x, top), alpha = fade)
+                return@Canvas
+            }
+
             val count =
                 if (layout.isRtl()) chunk.wordCount else revealed.coerceIn(1, chunk.wordCount)
             val newest = count - 1
@@ -586,12 +732,12 @@ private fun LyricsLane(
                 }
             }
 
-            // A long word that was just left behind keeps its glow while it fades out.
-            val gw = glowWord
-            if (glowEnabled && gw in 0 until newest && glow.value > 0.01f) {
+            // A long word that was just left behind keeps its glow while it fades out slowly.
+            val gw = glowOldWord
+            if (glowEnabled && gw in 0 until newest && glowOld.value > 0.01f) {
                 val gl = x + layout.wordLeft(chunk, gw)
                 val gr = x + layout.wordRight(chunk, gw)
-                val k = glow.value
+                val k = glowOld.value
                 clipRect(left = gl - 4f, top = 0f, right = gr + 4f, bottom = size.height) {
                     drawText(
                         layout,
@@ -637,6 +783,29 @@ private fun LyricsLane(
                     blendMode = BlendMode.DstIn
                 )
                 drawIntoCanvas { it.restore() }
+            }
+        }
+
+        // Interlude loader: three dots that fill one after another across a long pause.
+        if (gap != null) Canvas(modifier = Modifier.matchParentSize()) {
+            val g = gap ?: return@Canvas
+            val p = dots.value
+            val total = (g[1] - g[0]).coerceAtLeast(1L).toFloat()
+            // Shrink and fade over the last 400ms so the next line takes over cleanly.
+            val tail = ((1f - p) * total / 400f).coerceIn(0f, 1f)
+            val radius = 3.5.dp.toPx()
+            val spacing = 16.dp.toPx()
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            for (i in 0..2) {
+                val fill = (p * 3f - i).coerceIn(0f, 1f)
+                val alpha = (0.28f + 0.72f * fill) * tail
+                val scale = (0.85f + 0.15f * fill) * (0.6f + 0.4f * tail)
+                drawCircle(
+                    color = dotColor.copy(alpha = dotColor.alpha * alpha),
+                    radius = radius * scale,
+                    center = Offset(cx + (i - 1) * spacing, cy)
+                )
             }
         }
     }
