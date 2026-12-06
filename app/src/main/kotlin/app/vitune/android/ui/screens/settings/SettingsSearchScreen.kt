@@ -163,6 +163,7 @@ fun SettingsSearchScreen(
         PlayerPreferences.lyricsFade,
         PlayerPreferences.lyricsGlow,
         PlayerPreferences.lyricsPlayerLine,
+        PlayerPreferences.lyricsPlayerLineBlur,
         PlayerPreferences.lyricsBouncyScroll,
         PlayerPreferences.lyricsShowTranslation,
         PlayerPreferences.hideLyricsFullscreenButton,
@@ -596,6 +597,14 @@ fun SettingsSearchScreen(
                 tabIndex = 2,
                 onInteract = { PlayerPreferences.lyricsPlayerLine = !PlayerPreferences.lyricsPlayerLine },
                 trailingContent = { Switch(isChecked = PlayerPreferences.lyricsPlayerLine) }
+            ),
+            SearchSettingEntry(
+                title = "Blur Finished Line in Player",
+                description = "Blur and dim the line that just ended; off = plain fade",
+                categoryName = "Lyrics",
+                tabIndex = 2,
+                onInteract = { PlayerPreferences.lyricsPlayerLineBlur = !PlayerPreferences.lyricsPlayerLineBlur },
+                trailingContent = { Switch(isChecked = PlayerPreferences.lyricsPlayerLineBlur) }
             ),
             SearchSettingEntry(
                 title = "Lyrics Glow Animation",

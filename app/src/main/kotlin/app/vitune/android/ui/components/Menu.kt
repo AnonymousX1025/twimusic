@@ -99,6 +99,9 @@ fun BottomSheetMenu(
             collapsedContent = { },
             onDismiss = { state.hide() },
             indication = null,
+            // Only as big as the sheet itself, so taps next to it reach the dimmed background
+            // and close the menu (a full-screen sheet box swallowed them).
+            contentModifier = Modifier,
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             Column(

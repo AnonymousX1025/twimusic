@@ -243,6 +243,13 @@ fun LyricsSettings() = with(PlayerPreferences) {
             )
 
             SwitchSettingsEntry(
+                title = stringResource(R.string.lyrics_player_line_blur),
+                text = stringResource(R.string.lyrics_player_line_blur_description),
+                isChecked = lyricsPlayerLineBlur,
+                onCheckedChange = { lyricsPlayerLineBlur = it }
+            )
+
+            SwitchSettingsEntry(
                 title = stringResource(R.string.lyrics_glow),
                 text = stringResource(R.string.lyrics_glow_description),
                 isChecked = lyricsGlow,

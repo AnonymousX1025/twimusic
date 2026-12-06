@@ -130,7 +130,7 @@ private fun buildLines(source: List<LyricsEntry>, background: Boolean): ParsedLi
         fun clean(text: String) =
             if (background) text.replace("(", "").replace(")", "") else text
 
-        var words: List<RawWord> = if (hasRealTimings) {
+        val words: List<RawWord> = if (hasRealTimings) {
             entry.words!!.mapNotNull {
                 val text = clean(it.text).trim()
                 if (text.isEmpty()) null
@@ -148,29 +148,6 @@ private fun buildLines(source: List<LyricsEntry>, background: Boolean): ParsedLi
             else listOf(
                 RawWord(text, entry.time, entry.time + (nextTime - entry.time).coerceIn(600L, 8000L), false)
             )
-        }
-
-        // Providers often give the last word of a line (a held note) almost no duration. If the
-        // next line is close, let that word last until just before it, capped, so it gets its
-        // full wipe and glow instead of flashing by.
-        if (hasRealTimings && words.size > 1) {
-            // Same for held words inside the line: stretch a short word up to the next word.
-            words = words.mapIndexed { i, w ->
-                if (i == words.lastIndex || w.endMs - w.startMs >= 900L) w
-                else {
-                    val wanted = minOf(words[i + 1].startMs, w.startMs + 2500L)
-                    if (wanted > w.endMs) RawWord(w.text, w.startMs, wanted, w.trailingSpace) else w
-                }
-            }
-        }
-        if (hasRealTimings && words.isNotEmpty()) {
-            val last = words.last()
-            if (nextTime - last.startMs <= 6000L) {
-                val wanted = minOf(nextTime - 60L, last.startMs + 2500L)
-                if (wanted > last.endMs) {
-                    words = words.dropLast(1) + RawWord(last.text, last.startMs, wanted, last.trailingSpace)
-                }
-            }
         }
 
         if (words.isEmpty()) {
@@ -350,6 +327,8 @@ fun PlayerLyricsLine(
                     laneAlpha = 0.7f,
                     ghostEndAlpha = 0.4f,
                     ghostVanishMs = 1000, // blurred and dimmed for a second, then gone
+                    doneHoldMs = 1000, // stays lit for a second when no other background line follows
+                    blurEnabled = PlayerPreferences.lyricsPlayerLineBlur,
                     showGapLoader = false,
                     glowEnabled = false
                 )
@@ -363,6 +342,8 @@ fun PlayerLyricsLine(
                     laneAlpha = 1f,
                     ghostEndAlpha = 0.4f,
                     ghostVanishMs = 0,
+                    doneHoldMs = 0,
+                    blurEnabled = PlayerPreferences.lyricsPlayerLineBlur,
                     showGapLoader = true,
                     glowEnabled = PlayerPreferences.lyricsGlow
                 )
@@ -382,6 +363,8 @@ private fun LyricsLane(
     laneAlpha: Float,
     ghostEndAlpha: Float,
     ghostVanishMs: Int,
+    doneHoldMs: Int,
+    blurEnabled: Boolean,
     showGapLoader: Boolean,
     glowEnabled: Boolean
 ) {
@@ -414,7 +397,7 @@ private fun LyricsLane(
             delay(
                 when {
                     !visible -> 1000L
-                    player.isPlaying -> 70L
+                    player.isPlaying -> 50L
                     else -> 350L
                 }
             )
@@ -446,6 +429,8 @@ private fun LyricsLane(
     val reveal = remember { Animatable(1f) }
     val ghostProgress = remember { Animatable(1f) }
     val ghostFade = remember { Animatable(1f) }
+    // Set by the draw pass once the CPU-blurred copy of the finished line is ready to show.
+    val blurReady = remember { BooleanArray(1) }
     var ghostAnimFor by remember(mediaId, lines) { mutableStateOf<GhostLine?>(null) }
     val glow = remember { Animatable(0f) }
     var glowWord by remember(mediaId, lines) { mutableIntStateOf(-1) }
@@ -490,9 +475,14 @@ private fun LyricsLane(
         // sized to fit in the gap before the next line instead of waiting for it. It also glides
         // to where a finished line rests, so long lines get to shift before they are blurred.
         if (chunk != null && c != null && c.done && shown?.key == chunk.key) {
-            val room = chunk.nextStartMs - chunk.endMs
+            var room = chunk.nextStartMs - chunk.endMs
+            // Background lines stay lit a moment when nothing follows them straight away.
+            if (doneHoldMs > 0 && room > doneHoldMs) {
+                delay(doneHoldMs.toLong())
+                room -= doneHoldMs
+            }
             val duration = if (chunk.nextStartMs == Long.MAX_VALUE) 850
-            else room.coerceIn(320L, 850L).toInt()
+            else room.coerceIn(240L, 850L).toInt()
             ghost = GhostLine(chunk, offsetX.value, restingOffset(chunk), duration)
             retired = chunk.key
             shown = null
@@ -567,7 +557,12 @@ private fun LyricsLane(
                 // next word, so fast lyrics glide instead of speeding up and braking per word.
                 else offsetX.animateTo(
                     target,
-                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 90f)
+                    spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        // Follow the pace of the lyrics: stiffer for quick words so the line never
+                        // lags behind them, soft for slow ones so it stays smooth.
+                        stiffness = (54000f / wordMs.coerceIn(135L, 600L)).coerceIn(90f, 400f)
+                    )
                 )
             }
             launch {
@@ -606,7 +601,21 @@ private fun LyricsLane(
         ghostFade.snapTo(1f)
         ghostProgress.snapTo(0f)
         ghostAnimFor = g
-        ghostProgress.animateTo(1f, tween(g.durMs, easing = LinearEasing))
+        blurReady[0] = false
+        if (blurEnabled) {
+            // Shrink and dim first. If the blurred copy is not ready by then, wait half-way (the
+            // line is only slightly smaller) instead of finishing sharp and blurring afterwards.
+            ghostProgress.animateTo(0.4f, tween((g.durMs * 0.4f).toInt().coerceAtLeast(1), easing = LinearEasing))
+            var waited = 0
+            while (!blurReady[0] && waited < 600) {
+                delay(16)
+                waited += 16
+            }
+            ghostProgress.animateTo(1f, tween((g.durMs * 0.6f).toInt().coerceAtLeast(1), easing = LinearEasing))
+        } else {
+            // Blur turned off: it simply shrinks a little and fades.
+            ghostProgress.animateTo(1f, tween(g.durMs, easing = LinearEasing))
+        }
         // Background lines stay (blurred and dimmed) for a second, then fade away.
         if (ghostVanishMs > 0) {
             delay(ghostVanishMs.toLong())
@@ -700,11 +709,17 @@ private fun LyricsLane(
             // copy never ends in a hard cut.
             if (overflowing) drawIntoCanvas { it.saveLayer(bounds, layerPaint) }
             translate(left = left, top = top) {
-                val useBlur = p >= 0.5f
-                val blurred = with(blurCache) {
-                    drawBlurred(layout, textColor, blurPx, if (useBlur) 1f else 0f)
+                if (blurEnabled) {
+                    // Sharp text cross-fades into the cached blurred copy (no hard swap).
+                    val mix = FastOutSlowInEasing.transform(((p - 0.4f) / 0.25f).coerceIn(0f, 1f))
+                    val ready = with(blurCache) { drawBlurred(layout, textColor, blurPx, mix) }
+                    if (ready) blurReady[0] = true
+                    if (!ready || mix < 1f) {
+                        drawText(layout, color = textColor, alpha = if (ready) 1f - mix else 1f)
+                    }
+                } else {
+                    drawText(layout, color = textColor)
                 }
-                if (!(useBlur && blurred)) drawText(layout, color = textColor)
             }
             if (overflowing) {
                 drawRect(brush = edgeFade, blendMode = BlendMode.DstIn)

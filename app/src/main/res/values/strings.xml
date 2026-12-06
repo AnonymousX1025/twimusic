@@ -463,6 +463,8 @@
     <string name="lyrics_use_app_font_description">Show lyrics in the font chosen above instead of the system font</string>
     <string name="lyrics_player_line">Lyrics line in player</string>
     <string name="lyrics_player_line_description">Show the current lyric line, word by word, above the song title while the lyrics page is closed</string>
+    <string name="lyrics_player_line_blur">Blur finished line in player</string>
+    <string name="lyrics_player_line_blur_description">Blur and dim the line that just ended. Turn off to simply fade it out instead</string>
     <string name="lyrics_glow">Lyrics text glow</string>
     <string name="lyrics_glow_description">Add bouncing glowing shadows behind syllables during vocal playback</string>
     <string name="lyrics_bouncy_scroll">Bouncy lyrics scroll</string>
