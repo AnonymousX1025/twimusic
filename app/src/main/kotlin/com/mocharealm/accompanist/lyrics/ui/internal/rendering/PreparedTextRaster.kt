@@ -462,7 +462,12 @@ internal class CaptionBlurCache {
     private val paint = Paint().apply { filterQuality = FilterQuality.Low }
 
     /** Draws the blurred caption and returns true, or false if none is available yet. */
-    fun DrawScope.drawBlurred(layout: TextLayoutResult, color: Color, blurPx: Float): Boolean {
+    fun DrawScope.drawBlurred(
+        layout: TextLayoutResult,
+        color: Color,
+        blurPx: Float,
+        alpha: Float = 1f
+    ): Boolean {
         BlurWorker.tick.intValue
         if (layoutRef !== layout || colorRef != color) {
             layoutRef = layout
@@ -513,8 +518,8 @@ internal class CaptionBlurCache {
         val blurred =
             copies[bucket] ?: copies.entries.minByOrNull { kotlin.math.abs(it.key - bucket) }?.value
                 ?: return false
-        paint.alpha = 1f
-        drawContext.canvas.drawImageRect(
+        paint.alpha = alpha
+        if (alpha > 0f) drawContext.canvas.drawImageRect(
             blurred,
             IntOffset.Zero,
             IntSize(blurred.width, blurred.height),

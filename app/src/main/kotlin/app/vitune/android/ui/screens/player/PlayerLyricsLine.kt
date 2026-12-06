@@ -3,6 +3,7 @@ package app.vitune.android.ui.screens.player
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -30,7 +31,11 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -76,7 +81,9 @@ private class LineChunk(
     val text: String,
     val wordStart: IntArray,
     val wordEnd: IntArray,
-    val wordTimeMs: LongArray
+    val wordTimeMs: LongArray,
+    val wordDurMs: LongArray,
+    val wordLong: BooleanArray
 ) {
     val wordCount get() = wordTimeMs.size
 }
@@ -145,14 +152,18 @@ private fun buildLines(source: List<LyricsEntry>): ParsedLines {
             val wordStart = IntArray(current.size)
             val wordEnd = IntArray(current.size)
             val wordTime = LongArray(current.size)
+            val wordDur = LongArray(current.size)
+            val wordLong = BooleanArray(current.size)
             current.forEachIndexed { i, word ->
                 wordStart[i] = sb.length
                 sb.append(word.text)
                 wordEnd[i] = sb.length
                 wordTime[i] = word.startMs
+                wordDur[i] = (word.endMs - word.startMs).coerceAtLeast(0L)
+                wordLong[i] = hasRealTimings && wordDur[i] >= LONG_WORD_MS
                 if (word.trailingSpace) sb.append(' ')
             }
-            lineChunks.add(LineChunk(keyCounter++, sb.toString().trimEnd(), wordStart, wordEnd, wordTime))
+            lineChunks.add(LineChunk(keyCounter++, sb.toString().trimEnd(), wordStart, wordEnd, wordTime, wordDur, wordLong))
             current = ArrayList()
         }
 
@@ -288,6 +299,9 @@ fun PlayerLyricsLine(
     val offsetX = remember { Animatable(0f) }
     val reveal = remember { Animatable(1f) }
     val ghostProgress = remember { Animatable(1f) }
+    val glow = remember { Animatable(0f) }
+    var glowWord by remember(mediaId) { mutableIntStateOf(-1) }
+    val layerPaint = remember { Paint() }
     val lastKey = remember { intArrayOf(-1) }
 
     LaunchedEffect(cursor) {
@@ -337,14 +351,28 @@ fun PlayerLyricsLine(
         val isNewLine = lastKey[0] != chunk.key
         lastKey[0] = chunk.key
 
+        val wordMs = chunk.wordDurMs[count - 1]
+        val isLongWord = chunk.wordLong[count - 1] && PlayerPreferences.lyricsGlow
+        // The newest word is wiped in over (about) the time it is sung, never faster than 240ms.
+        val revealMs = (if (isLongWord) wordMs else wordMs * 9 / 10).toInt().coerceIn(240, 1400)
+
         coroutineScope {
             launch {
                 if (isNewLine) offsetX.snapTo(target)
-                else offsetX.animateTo(target, tween(320, easing = FastOutSlowInEasing))
+                else offsetX.animateTo(target, tween(700, easing = FastOutSlowInEasing))
             }
             launch {
                 reveal.snapTo(0f)
-                reveal.animateTo(1f, tween(260, easing = LinearOutSlowInEasing))
+                reveal.animateTo(1f, tween(revealMs, easing = LinearEasing))
+            }
+            launch {
+                if (isLongWord) {
+                    if (isNewLine || glowWord != count - 1) glow.snapTo(0f)
+                    glowWord = count - 1
+                    glow.animateTo(1f, tween(revealMs, easing = FastOutSlowInEasing))
+                } else if (glow.value > 0f) {
+                    glow.animateTo(0f, tween(500, easing = FastOutSlowInEasing))
+                }
             }
         }
     }
@@ -352,7 +380,7 @@ fun PlayerLyricsLine(
     LaunchedEffect(ghost) {
         if (ghost == null) return@LaunchedEffect
         ghostProgress.snapTo(0f)
-        ghostProgress.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+        ghostProgress.animateTo(1f, tween(1100, easing = LinearEasing))
     }
 
     val blurCache = remember { CaptionBlurCache() }
@@ -388,29 +416,38 @@ fun PlayerLyricsLine(
                     }
                 }
         ) {
-            // Finished line: blurred (cached, off-thread), dimmed and tucked slightly behind.
+            // Finished line. Phase 1 (0-45%): slowly shrinks a touch while still sharp. Phase 2
+            // (40-55%): the cached blur fades in. Phase 3 (50-100%): shrinks a little more and
+            // dims, starting quick and settling. It never gets smaller than ~94%.
             Canvas(
                 modifier = Modifier
                     .matchParentSize()
                     .graphicsLayer {
                         val p = ghostProgress.value
-                        alpha = 1f - 0.65f * p
-                        translationY = rise * p
-                        val s = 1f - 0.08f * p
+                        val early = easeOut((p / 0.45f).coerceIn(0f, 1f))
+                        val late = FastOutSlowInEasing.transform(((p - 0.5f) / 0.5f).coerceIn(0f, 1f))
+                        val s = 1f - 0.02f * early - 0.035f * late
                         scaleX = s
                         scaleY = s
+                        alpha = 1f - 0.62f * late
+                        translationY = rise * 0.6f * late
                     }
             ) {
                 val g = ghost ?: return@Canvas
                 val layout = ghostLayout ?: return@Canvas
+                val p = ghostProgress.value
+                val mix = ((p - 0.4f) / 0.15f).coerceIn(0f, 1f)
                 val top = (size.height - layout.size.height) / 2f
                 translate(left = g.offsetX, top = top) {
-                    val drawn = with(blurCache) { drawBlurred(layout, textColor, blurPx) }
-                    if (!drawn) drawText(layout, color = textColor)
+                    // Always asks for the blur so it is ready (computed off-thread) by phase 2.
+                    val blurred = with(blurCache) { drawBlurred(layout, textColor, blurPx, mix) }
+                    val sharpAlpha = if (blurred) 1f - mix else 1f
+                    if (sharpAlpha > 0f) drawText(layout, color = textColor, alpha = sharpAlpha)
                 }
             }
 
-            // Current line: words appear one at a time on top.
+            // Current line: each new word fades in dim, then is filled in left to right (the same
+            // unlit -> lit sweep as the lyrics view), rising slightly. Long words get the glow.
             Canvas(modifier = Modifier.matchParentSize()) {
                 val chunk = shown ?: return@Canvas
                 val layout = currentLayout ?: return@Canvas
@@ -421,22 +458,84 @@ fun PlayerLyricsLine(
                 val newest = count - 1
                 val newLeft = x + layout.wordLeft(chunk, newest)
                 val newRight = x + layout.wordRight(chunk, newest)
-                val progress = reveal.value
+                val p = reveal.value
+                val soft = 14.dp.toPx()
 
+                // Words that are already lit.
                 if (count > 1) {
                     clipRect(left = -size.width, top = 0f, right = newLeft, bottom = size.height) {
                         drawText(layout, color = textColor, topLeft = Offset(x, top))
                     }
                 }
-                clipRect(left = newLeft, top = 0f, right = newRight + 2f, bottom = size.height) {
+
+                // A long word that was just left behind keeps its glow while it fades out.
+                val gw = glowWord
+                if (gw in 0 until newest && glow.value > 0.01f) {
+                    val gl = x + layout.wordLeft(chunk, gw)
+                    val gr = x + layout.wordRight(chunk, gw)
+                    val k = glow.value
+                    clipRect(left = gl - 40f, top = 0f, right = gr + 40f, bottom = size.height) {
+                        drawText(
+                            layout,
+                            color = textColor,
+                            topLeft = Offset(x, top),
+                            shadow = Shadow(textColor.copy(alpha = 0.55f * k), Offset.Zero, 22f * k)
+                        )
+                    }
+                }
+
+                val lift = (1f - easeOut(p)) * rise * 0.5f
+                val wordTop = top + lift
+                val right = newRight + soft
+                val width = (right - newLeft).coerceAtLeast(1f)
+                val bounds = Rect(newLeft - 2f, 0f, right + 40f, size.height)
+
+                // Unlit (dim) newest word, fading in.
+                clipRect(left = bounds.left, top = 0f, right = right, bottom = size.height) {
                     drawText(
                         layout,
                         color = textColor,
-                        topLeft = Offset(x, top + (1f - progress) * rise * 0.6f),
-                        alpha = progress
+                        topLeft = Offset(x, wordTop),
+                        alpha = 0.38f * (p * 4f).coerceAtMost(1f)
                     )
                 }
+
+                // Lit fill sweeping across the word with a soft edge.
+                val wipe = newLeft + (newRight - newLeft + soft) * p
+                val stopA = ((wipe - soft - newLeft) / width).coerceIn(0f, 1f)
+                val stopB = ((wipe - newLeft) / width).coerceIn(0f, 1f)
+                val isGlowing = chunk.wordLong[newest] && PlayerPreferences.lyricsGlow
+                drawIntoCanvas { it.saveLayer(bounds, layerPaint) }
+                clipRect(left = bounds.left, top = 0f, right = right, bottom = size.height) {
+                    drawText(
+                        layout,
+                        color = textColor,
+                        topLeft = Offset(x, wordTop),
+                        shadow = if (isGlowing) {
+                            Shadow(textColor.copy(alpha = 0.55f * glow.value), Offset.Zero, 22f * glow.value)
+                        } else null
+                    )
+                }
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        0f to Color.Black,
+                        stopA to Color.Black,
+                        stopB to Color.Transparent,
+                        1f to Color.Transparent,
+                        startX = newLeft,
+                        endX = right
+                    ),
+                    topLeft = Offset(bounds.left, 0f),
+                    size = androidx.compose.ui.geometry.Size(bounds.width, size.height),
+                    blendMode = BlendMode.DstIn
+                )
+                drawIntoCanvas { it.restore() }
             }
         }
     }
+}
+
+private fun easeOut(t: Float): Float {
+    val inv = 1f - t
+    return 1f - inv * inv * inv
 }
