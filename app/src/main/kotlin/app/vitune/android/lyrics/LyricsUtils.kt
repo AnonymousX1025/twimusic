@@ -735,8 +735,31 @@ object LyricsUtils {
             }
         }
 
-        return if (wordTimings.isNotEmpty()) wordTimings else null
+        return if (wordTimings.isNotEmpty()) {
+            stretchHeldWords(wordTimings, getNextLineStartTime(currentIndex, allLines))
+        } else null
     }
+
+    /**
+     * Providers often give a held note almost no duration: an explicit end tag that is only a
+     * few hundredths of a second after the start, followed by a pause before the next word (or
+     * line). Such words were treated as short, so they never wiped slowly or got the long-word
+     * glow. A word that ends well before the next one starts is stretched to fill that gap
+     * (up to [MAX_HOLD_SECONDS]); the last word is stretched towards the next line the same way.
+     */
+    private fun stretchHeldWords(words: List<WordTimestamp>, nextLineTime: Double?): List<WordTimestamp> {
+        if (words.isEmpty()) return words
+        return words.mapIndexed { i, word ->
+            val limit = if (i < words.lastIndex) words[i + 1].startTime
+            else nextLineTime?.minus(0.06)
+            if (limit == null || word.endTime - word.startTime >= SHORT_WORD_SECONDS) return@mapIndexed word
+            val wanted = minOf(limit, word.startTime + MAX_HOLD_SECONDS)
+            if (wanted > word.endTime) word.copy(endTime = wanted) else word
+        }
+    }
+
+    private const val SHORT_WORD_SECONDS = 0.9
+    private const val MAX_HOLD_SECONDS = 2.5
 
     /**
      * Get the start time of the next line for calculating the last word's end time
@@ -859,7 +882,7 @@ object LyricsUtils {
                         hasTrailingSpace = !isLast
                     )
                 } else null
-            }
+            }.let { stretchHeldWords(it, null) }
         } catch (e: Exception) {
             null
         }

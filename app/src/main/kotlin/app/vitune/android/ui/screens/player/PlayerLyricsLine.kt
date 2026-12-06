@@ -153,6 +153,16 @@ private fun buildLines(source: List<LyricsEntry>, background: Boolean): ParsedLi
         // Providers often give the last word of a line (a held note) almost no duration. If the
         // next line is close, let that word last until just before it, capped, so it gets its
         // full wipe and glow instead of flashing by.
+        if (hasRealTimings && words.size > 1) {
+            // Same for held words inside the line: stretch a short word up to the next word.
+            words = words.mapIndexed { i, w ->
+                if (i == words.lastIndex || w.endMs - w.startMs >= 900L) w
+                else {
+                    val wanted = minOf(words[i + 1].startMs, w.startMs + 2500L)
+                    if (wanted > w.endMs) RawWord(w.text, w.startMs, wanted, w.trailingSpace) else w
+                }
+            }
+        }
         if (hasRealTimings && words.isNotEmpty()) {
             val last = words.last()
             if (nextTime - last.startMs <= 6000L) {
