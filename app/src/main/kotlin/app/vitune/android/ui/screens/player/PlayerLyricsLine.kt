@@ -6,6 +6,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -395,8 +396,8 @@ fun PlayerLyricsLine(
                     laneHeight = 24.dp,
                     laneAlpha = 0.7f,
                     ghostEndAlpha = endAlpha,
-                    ghostVanishMs = 1000, // blurred and dimmed for a second, then faded away
-                    doneHoldMs = 500, // wait half a second before blurring/deactivating
+                    ghostVanishMs = 350, // blurred and dimmed briefly, then fades away
+                    doneHoldMs = 350, // wait briefly before blurring/deactivating
                     blurEnabled = blur,
                     optimisedBlur = optimisedBlur,
                     showGapLoader = false,
@@ -407,7 +408,7 @@ fun PlayerLyricsLine(
                 var secondaryVisible by remember(mediaId, pair.secondary) { mutableStateOf(false) }
                 val primaryHeight by animateDpAsState(
                     targetValue = if (secondaryVisible && !primaryVisible) 0.dp else 38.dp,
-                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
                     label = "primaryLyricHeight"
                 )
                 LyricsLane(
@@ -419,19 +420,20 @@ fun PlayerLyricsLine(
                     laneHeight = primaryHeight,
                     laneAlpha = 1f,
                     ghostEndAlpha = endAlpha,
-                    ghostVanishMs = if (secondaryVisible) 200 else 1500,
+                    ghostVanishMs = if (secondaryVisible) 0 else 1500,
                     doneHoldMs = 0,
                     blurEnabled = blur,
                     optimisedBlur = optimisedBlur,
                     showGapLoader = true,
                     glowEnabled = glowEnabled,
                     bounceEnabled = bounceEnabled,
+                    fastVanish = secondaryVisible,
                     onActiveChanged = { primaryVisible = it }
                 )
                 if (pair.secondary != null) {
                     val secondaryHeight by animateDpAsState(
                         targetValue = if (secondaryVisible) 38.dp else 0.dp,
-                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
                         label = "secondaryLyricHeight"
                     )
                     LyricsLane(
@@ -443,13 +445,15 @@ fun PlayerLyricsLine(
                         laneHeight = secondaryHeight,
                         laneAlpha = 1f,
                         ghostEndAlpha = endAlpha,
-                        ghostVanishMs = 250,
+                        ghostVanishMs = 0,
                         doneHoldMs = 0,
                         blurEnabled = blur,
                         optimisedBlur = optimisedBlur,
                         showGapLoader = false,
                         glowEnabled = glowEnabled,
                         bounceEnabled = bounceEnabled,
+                        fastVanish = true,
+                        emergeFromAbove = true,
                         onActiveChanged = { secondaryVisible = it }
                     )
                 }
@@ -475,6 +479,8 @@ private fun LyricsLane(
     showGapLoader: Boolean,
     glowEnabled: Boolean,
     bounceEnabled: Boolean,
+    fastVanish: Boolean = false,
+    emergeFromAbove: Boolean = false,
     onActiveChanged: ((Boolean) -> Unit)? = null
 ) {
     val binder = LocalPlayerServiceBinder.current
@@ -597,8 +603,11 @@ private fun LyricsLane(
                 delay(hold)
                 room -= hold
             }
-            val duration = if (chunk.nextStartMs == Long.MAX_VALUE) 850
-            else room.coerceIn(240L, 850L).toInt()
+            val duration = when {
+                fastVanish -> 220
+                chunk.nextStartMs == Long.MAX_VALUE -> 850
+                else -> room.coerceIn(240L, 850L).toInt()
+            }
             ghost = GhostLine(chunk, offsetX.value, restingOffset(chunk), duration, activeScale.value)
             retired = chunk.key
             shown = null
@@ -752,7 +761,7 @@ private fun LyricsLane(
         ghostProgress.snapTo(0f)
         ghostAnimFor = g
         blurReady[0] = false
-        if (blurEnabled && optimisedBlur) {
+        if (blurEnabled && optimisedBlur && !fastVanish) {
             // Shrink and dim first. If the blurred copy is not ready by then, wait half-way (the
             // line is only slightly smaller) instead of finishing sharp and blurring afterwards.
             ghostProgress.animateTo(0.4f, tween((g.durMs * 0.4f).toInt().coerceAtLeast(1), easing = LinearEasing))
@@ -763,14 +772,18 @@ private fun LyricsLane(
             }
             ghostProgress.animateTo(1f, tween((g.durMs * 0.6f).toInt().coerceAtLeast(1), easing = LinearEasing))
         } else {
-            // Blur turned off or using live GPU blur: animate smoothly over full duration.
+            // Blur turned off, live GPU blur, or fast dual-line swap: animate smoothly over full duration.
             ghostProgress.animateTo(1f, tween(g.durMs, easing = LinearEasing))
         }
-        // Background / secondary lines stay briefly, then fade away.
-        if (ghostVanishMs > 0) {
-            delay(ghostVanishMs.toLong())
-            ghostFade.animateTo(0f, tween(400, easing = FastOutSlowInEasing))
+        // Fade away cleanly (immediately for fastVanish, or after ghostVanishMs).
+        if (fastVanish || ghostVanishMs > 0) {
+            if (!fastVanish && ghostVanishMs > 0) delay(ghostVanishMs.toLong())
+            ghostFade.animateTo(
+                0f,
+                tween(if (fastVanish) 180 else 350, easing = FastOutSlowInEasing)
+            )
             ghostVisible = false
+            ghost = null
         }
     }
 
@@ -817,12 +830,23 @@ private fun LyricsLane(
         )
     }
 
+    val emergeProgress by animateFloatAsState(
+        targetValue = if (!emergeFromAbove || shown != null || ghostVisible) 1f else 0f,
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+        label = "emergeFromAbove"
+    )
+    val emergeOffsetPx = with(density) { 14.dp.toPx() }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(laneHeight)
             .onSizeChanged { widthPx = it.width }
             .graphicsLayer {
+                if (emergeFromAbove) {
+                    alpha = emergeProgress
+                    translationY = -(1f - emergeProgress) * emergeOffsetPx
+                }
                 // An offscreen layer is only needed for the edge fade, i.e. while text overflows.
                 compositingStrategy =
                     if (overflowing) CompositingStrategy.Offscreen else CompositingStrategy.Auto
