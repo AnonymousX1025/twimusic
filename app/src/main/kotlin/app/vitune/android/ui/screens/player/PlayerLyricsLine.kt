@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -118,10 +119,43 @@ private class GhostLine(
 
 private class RawWord(val text: String, val startMs: Long, val endMs: Long, val trailingSpace: Boolean)
 
-private class ParsedPair(val main: ParsedLines, val background: ParsedLines?)
+private class ParsedPair(
+    val main: ParsedLines,
+    val secondary: ParsedLines?,
+    val background: ParsedLines?
+)
 
-private fun buildLines(source: List<LyricsEntry>, background: Boolean): ParsedLines {
-    val entries = source.filter { it.isBackground == background }.sortedBy { it.time }
+private fun splitOverlappingMainLines(source: List<LyricsEntry>): Pair<List<LyricsEntry>, List<LyricsEntry>> {
+    val mainEntries = source.filter { !it.isBackground }.sortedBy { it.time }
+    val primary = ArrayList<LyricsEntry>(mainEntries.size)
+    val secondary = ArrayList<LyricsEntry>()
+
+    var primaryStart = Long.MIN_VALUE
+    var primaryEnd = Long.MIN_VALUE
+    var secondaryEnd = Long.MIN_VALUE
+
+    mainEntries.forEachIndexed { index, entry ->
+        val nextTime = mainEntries.getOrNull(index + 1)?.time ?: (entry.time + 6000L)
+        val start = entry.words?.firstOrNull()?.let { (it.startTime * 1000).toLong() } ?: entry.time
+        val end = entry.words?.lastOrNull()?.let {
+            maxOf((it.startTime * 1000).toLong(), (it.endTime * 1000).toLong())
+        } ?: (start + (nextTime - start).coerceIn(600L, 8000L))
+
+        val primaryRemaining = primaryEnd - start
+        val primaryDuration = (primaryEnd - primaryStart).coerceAtLeast(1L)
+        if (primaryRemaining > 600L && primaryRemaining.toFloat() / primaryDuration > 0.30f && start >= secondaryEnd) {
+            secondary.add(entry)
+            secondaryEnd = end
+        } else {
+            primary.add(entry)
+            primaryStart = start
+            primaryEnd = end
+        }
+    }
+    return primary to secondary
+}
+
+private fun buildLines(entries: List<LyricsEntry>, background: Boolean): ParsedLines {
     var keyCounter = 0
     val starts = LongArray(entries.size)
     val ends = LongArray(entries.size)
@@ -309,12 +343,17 @@ fun PlayerLyricsLine(
                 ?.takeIf { it.isNotBlank() }
                 ?.let { runCatching { LyricsUtils.parseLyrics(it) }.getOrNull() }
                 ?: return@withContext null
-            val main = buildLines(entries, background = false)
+            val (primaryEntries, secondaryEntries) = splitOverlappingMainLines(entries)
+            val main = buildLines(primaryEntries, background = false)
                 .takeIf { lines -> lines.chunks.any { it.isNotEmpty() } }
                 ?: return@withContext null
-            val background = buildLines(entries, background = true)
+            val secondary = secondaryEntries
+                .takeIf { it.isNotEmpty() }
+                ?.let { buildLines(it, background = false) }
+                ?.takeIf { lines -> lines.chunks.any { it.isNotEmpty() } }
+            val background = buildLines(entries.filter { it.isBackground }.sortedBy { it.time }, background = true)
                 .takeIf { lines -> lines.chunks.any { it.isNotEmpty() } }
-            ParsedPair(main, background)
+            ParsedPair(main, secondary, background)
         }
     }
 
@@ -360,6 +399,30 @@ fun PlayerLyricsLine(
                     showGapLoader = true,
                     glowEnabled = PlayerPreferences.lyricsGlow
                 )
+                if (pair.secondary != null) {
+                    var secondaryVisible by remember(mediaId, pair.secondary) { mutableStateOf(false) }
+                    val secondaryHeight by animateDpAsState(
+                        targetValue = if (secondaryVisible) 34.dp else 0.dp,
+                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                        label = "secondaryLyricHeight"
+                    )
+                    LyricsLane(
+                        lines = pair.secondary,
+                        startTime = startTime,
+                        active = active,
+                        mediaId = mediaId,
+                        style = typography.m.semiBold,
+                        laneHeight = secondaryHeight,
+                        laneAlpha = 0.92f,
+                        ghostEndAlpha = endAlpha,
+                        ghostVanishMs = 450,
+                        doneHoldMs = 0,
+                        blurEnabled = blur,
+                        showGapLoader = false,
+                        glowEnabled = PlayerPreferences.lyricsGlow,
+                        onActiveChanged = { secondaryVisible = it }
+                    )
+                }
             }
         }
     }
@@ -379,7 +442,8 @@ private fun LyricsLane(
     doneHoldMs: Int,
     blurEnabled: Boolean,
     showGapLoader: Boolean,
-    glowEnabled: Boolean
+    glowEnabled: Boolean,
+    onActiveChanged: ((Boolean) -> Unit)? = null
 ) {
     val binder = LocalPlayerServiceBinder.current
     val view = LocalView.current
@@ -639,8 +703,19 @@ private fun LyricsLane(
         if (glowOldTick > 0) glowOld.animateTo(0f, tween(1400, easing = FastOutSlowInEasing))
     }
 
+    var ghostVisible by remember(mediaId, lines) { mutableStateOf(false) }
+
+    LaunchedEffect(shown, ghostVisible) {
+        onActiveChanged?.invoke(shown != null || ghostVisible)
+    }
+
     LaunchedEffect(ghost) {
-        val g = ghost ?: return@LaunchedEffect
+        val g = ghost
+        if (g == null) {
+            ghostVisible = false
+            return@LaunchedEffect
+        }
+        ghostVisible = true
         ghostFade.snapTo(1f)
         ghostProgress.snapTo(0f)
         ghostAnimFor = g
@@ -659,10 +734,11 @@ private fun LyricsLane(
             // Blur turned off: it simply shrinks a little and fades.
             ghostProgress.animateTo(1f, tween(g.durMs, easing = LinearEasing))
         }
-        // Background lines stay (blurred and dimmed) for a second, then fade away.
+        // Background / secondary lines stay briefly, then fade away.
         if (ghostVanishMs > 0) {
             delay(ghostVanishMs.toLong())
             ghostFade.animateTo(0f, tween(400, easing = FastOutSlowInEasing))
+            ghostVisible = false
         }
     }
 
