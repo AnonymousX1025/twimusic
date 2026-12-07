@@ -158,7 +158,11 @@ private fun splitOverlappingMainLines(source: List<LyricsEntry>): Pair<List<Lyri
     return primary to secondary
 }
 
-private fun buildLines(entries: List<LyricsEntry>, background: Boolean): ParsedLines {
+private fun buildLines(
+    entries: List<LyricsEntry>,
+    background: Boolean,
+    gapsOverride: List<LongArray>? = null
+): ParsedLines {
     var keyCounter = 0
     val starts = LongArray(entries.size)
     val ends = LongArray(entries.size)
@@ -246,14 +250,15 @@ private fun buildLines(entries: List<LyricsEntry>, background: Boolean): ParsedL
 
     // Long pauses (instrumental breaks) for the loader dots: from a moment after a line ends (or
     // right after the start) until the next line begins.
-    val gaps = ArrayList<LongArray>()
-    if (!background) {
-        var previousEnd = -1L
-        for (i in entries.indices) {
-            if (chunks[i].isEmpty()) continue
-            val from = if (previousEnd < 0) 300L else previousEnd + 800L
-            if (starts[i] - from >= 3500L) gaps.add(longArrayOf(from, starts[i]))
-            previousEnd = ends[i]
+    val gaps = gapsOverride ?: ArrayList<LongArray>().also { list ->
+        if (!background) {
+            var previousEnd = -1L
+            for (i in entries.indices) {
+                if (chunks[i].isEmpty()) continue
+                val from = if (previousEnd < 0) 300L else previousEnd + 800L
+                if (starts[i] - from >= 3500L) list.add(longArrayOf(from, starts[i]))
+                previousEnd = ends[i]
+            }
         }
     }
 
@@ -346,8 +351,14 @@ fun PlayerLyricsLine(
                 ?.takeIf { it.isNotBlank() }
                 ?.let { runCatching { LyricsUtils.parseLyrics(it) }.getOrNull() }
                 ?: return@withContext null
+            val allMain = entries.filter { !it.isBackground }.sortedBy { it.time }
             val (primaryEntries, secondaryEntries) = splitOverlappingMainLines(entries)
-            val main = buildLines(primaryEntries, background = false)
+            val allMainGaps = if (secondaryEntries.isNotEmpty()) {
+                buildLines(allMain, background = false).gaps
+            } else {
+                null
+            }
+            val main = buildLines(primaryEntries, background = false, gapsOverride = allMainGaps)
                 .takeIf { lines -> lines.chunks.any { it.isNotEmpty() } }
                 ?: return@withContext null
             val secondary = secondaryEntries
@@ -392,27 +403,34 @@ fun PlayerLyricsLine(
                     glowEnabled = false,
                     bounceEnabled = false
                 )
+                var primaryVisible by remember(mediaId, pair.main) { mutableStateOf(false) }
+                var secondaryVisible by remember(mediaId, pair.secondary) { mutableStateOf(false) }
+                val primaryHeight by animateDpAsState(
+                    targetValue = if (secondaryVisible && !primaryVisible) 0.dp else 38.dp,
+                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                    label = "primaryLyricHeight"
+                )
                 LyricsLane(
                     lines = pair.main,
                     startTime = startTime,
                     active = active,
                     mediaId = mediaId,
                     style = typography.m.semiBold,
-                    laneHeight = 38.dp,
+                    laneHeight = primaryHeight,
                     laneAlpha = 1f,
                     ghostEndAlpha = endAlpha,
-                    ghostVanishMs = 1500,
+                    ghostVanishMs = if (secondaryVisible) 200 else 1500,
                     doneHoldMs = 0,
                     blurEnabled = blur,
                     optimisedBlur = optimisedBlur,
                     showGapLoader = true,
                     glowEnabled = glowEnabled,
-                    bounceEnabled = bounceEnabled
+                    bounceEnabled = bounceEnabled,
+                    onActiveChanged = { primaryVisible = it }
                 )
                 if (pair.secondary != null) {
-                    var secondaryVisible by remember(mediaId, pair.secondary) { mutableStateOf(false) }
                     val secondaryHeight by animateDpAsState(
-                        targetValue = if (secondaryVisible) 34.dp else 0.dp,
+                        targetValue = if (secondaryVisible) 38.dp else 0.dp,
                         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
                         label = "secondaryLyricHeight"
                     )
@@ -423,9 +441,9 @@ fun PlayerLyricsLine(
                         mediaId = mediaId,
                         style = typography.m.semiBold,
                         laneHeight = secondaryHeight,
-                        laneAlpha = 0.92f,
+                        laneAlpha = 1f,
                         ghostEndAlpha = endAlpha,
-                        ghostVanishMs = 450,
+                        ghostVanishMs = 250,
                         doneHoldMs = 0,
                         blurEnabled = blur,
                         optimisedBlur = optimisedBlur,
@@ -762,6 +780,11 @@ private fun LyricsLane(
         if (g == null) {
             dots.snapTo(0f)
             return@LaunchedEffect
+        }
+        if (ghost != null) {
+            ghostFade.animateTo(0f, tween(250, easing = FastOutSlowInEasing))
+            ghost = null
+            ghostVisible = false
         }
         val player = binder?.player
         val total = (g[1] - g[0]).coerceAtLeast(1L)
