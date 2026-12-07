@@ -50,6 +50,7 @@ private fun cachedBlurEffect(radiusPx: Float): BlurEffect? {
 fun LyricsLineItem(
     isFocused: Boolean,
     isRightAligned: Boolean,
+    isCentered: Boolean = false,
     onLineClicked: () -> Unit,
     onLinePressed: () -> Unit,
     blurRadius: () -> Float,
@@ -96,7 +97,7 @@ fun LyricsLineItem(
                 scaleX = scaleState.value
                 scaleY = scaleState.value
                 alpha = alphaState.value
-                transformOrigin = TransformOrigin(if (isRightAligned) 1f else 0f, 1f)
+                transformOrigin = TransformOrigin(if (isCentered) 0.5f else if (isRightAligned) 1f else 0f, 1f)
                 this.blendMode = blendMode
                 compositingStrategy = CompositingStrategy.Auto
 

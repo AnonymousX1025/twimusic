@@ -2,8 +2,12 @@ package app.vitune.android.lyrics
 
 import android.content.Context
 import android.util.LruCache
+import androidx.media3.common.MediaItem
+import app.vitune.android.Database
+import app.vitune.android.models.Lyrics
 import app.vitune.android.preferences.LyricsPreferences
 import app.vitune.android.preferences.LyricsPriorityMode
+import app.vitune.android.transaction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -11,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -51,6 +56,78 @@ object LyricsHelper {
             throw e
         } catch (e: Exception) {
             Timber.tag("LyricsHelper").d("Preload failed for $videoId: ${e.message}")
+        }
+    }
+
+    suspend fun fetchAndSaveLyricsIfMissing(
+        context: Context,
+        videoId: String,
+        title: String,
+        artist: String,
+        durationSeconds: Int,
+        album: String? = null,
+        mediaItem: MediaItem? = null
+    ) {
+        if (videoId.isBlank() || title.isBlank()) return
+        val existing = runCatching { Database.lyrics(videoId).firstOrNull() }.getOrNull()
+        if (existing != null && (!existing.synced.isNullOrBlank() || !existing.fixed.isNullOrBlank())) {
+            return
+        }
+
+        val fetched = try {
+            getLyrics(
+                context = context,
+                videoId = videoId,
+                title = title,
+                artist = artist,
+                durationSeconds = durationSeconds,
+                album = album
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.tag("LyricsHelper").d("Background lyrics fetch failed for $videoId: ${e.message}")
+            return
+        }
+
+        val rawLyrics = fetched.lyrics
+        if (rawLyrics.isBlank()) return
+
+        val isSynced = rawLyrics.contains(Regex("\\[\\d+:\\d+"))
+        val plainBody = if (isSynced) {
+            LyricsUtils.stripMetadataTags(
+                rawLyrics.lines()
+                    .map { it.replace(Regex("\\[\\d+:\\d+[^]]*\\]|<[^>]+>"), "").trim() }
+                    .filter { it.isNotBlank() }
+                    .joinToString("\n")
+            )
+        } else {
+            LyricsUtils.stripMetadataTags(rawLyrics)
+        }
+        val meta = LyricsUtils.extractMetadata(rawLyrics)
+        val metaHeader = buildList {
+            meta.provider?.let { add("[x-provider:${it.replace("]", ")")}]") }
+            meta.writers?.let { add("[x-writers:${it.replace("]", ")")}]") }
+        }.joinToString("\n")
+        val plainLyrics = if (plainBody.isBlank()) "" else if (metaHeader.isNotEmpty()) "$metaHeader\n$plainBody" else plainBody
+
+        val fixed = existing?.fixed?.takeIf { LyricsUtils.stripMetadataTags(it).isNotBlank() }
+            ?: plainLyrics
+        val synced = if (isSynced) rawLyrics else existing?.synced.orEmpty()
+
+        if (fixed.isNotBlank() || synced.isNotBlank()) {
+            transaction {
+                runCatching {
+                    mediaItem?.let(Database::insert)
+                    Database.upsert(
+                        Lyrics(
+                            songId = videoId,
+                            fixed = fixed,
+                            synced = synced
+                        )
+                    )
+                }
+            }
         }
     }
 

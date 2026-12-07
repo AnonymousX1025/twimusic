@@ -985,10 +985,30 @@ object LyricsUtils {
         MACEDONIAN
     } */
 
+    private val MultipleSpaces = Regex(" {2,}")
+
+    private fun String.hasJapanese() = any {
+        it in '\u3040'..'\u30FF' || it in '\u3400'..'\u4DBF' || it in '\u4E00'..'\u9FFF' ||
+            it in '\uFF66'..'\uFF9F'
+    }
+
     suspend fun romanizeJapanese(text: String): String = withContext(Dispatchers.Default) {
         try {
             val tokens = kuromojiTokenizer.tokenize(text)
-            val romanizedTokens = tokens.mapIndexed { index, token ->
+            val out = StringBuilder()
+            var previousEnd = -1
+            var previousJapanese = false
+            tokens.forEachIndexed { index, token ->
+                val isJapanese = token.surface.hasJapanese()
+                if (index > 0 && (isJapanese || previousJapanese || token.position != previousEnd)) {
+                    out.append(' ')
+                }
+                previousEnd = token.position + token.surface.length
+                previousJapanese = isJapanese
+                if (!isJapanese) {
+                    out.append(token.surface)
+                    return@forEachIndexed
+                }
                 val currentReading = if (token.reading.isNullOrEmpty() || token.reading == "*") {
                     token.surface
                 } else {
@@ -999,9 +1019,9 @@ object LyricsUtils {
                 } else {
                     null
                 }
-                katakanaToRomaji(currentReading, nextTokenReading)
+                out.append(katakanaToRomaji(currentReading, nextTokenReading))
             }
-            romanizedTokens.joinToString(" ")
+            out.toString().replace(MultipleSpaces, " ").trim()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Throwable) {
@@ -1058,7 +1078,10 @@ object LyricsUtils {
             val result = words.indices.map { i ->
                 val joined = perWordTokens[i].joinToString(" ").trim()
                 val raw = words[i].text.trim()
-                if (joined.isEmpty() || joined.equals(raw, ignoreCase = true)) null else joined
+                // Latin words inside Japanese lyrics ("it's", "'cause") get split by the tokenizer
+                // into "it ' s"; keep them exactly as written.
+                if (joined.isEmpty() || !raw.hasJapanese() || joined.equals(raw, ignoreCase = true)) null
+                else joined
             }
             if (result.any { it != null }) result else null
         } catch (e: kotlinx.coroutines.CancellationException) {

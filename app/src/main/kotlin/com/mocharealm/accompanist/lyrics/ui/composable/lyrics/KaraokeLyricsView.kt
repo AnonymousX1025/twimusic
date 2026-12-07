@@ -282,7 +282,10 @@ fun KaraokeLyricsView(
                     if (index == 0 && focus.activeIntro)
                         KaraokeBreathingDots(
                             alignment =
-                                if (prepared?.rightAligned == true)
+                                if (prepared?.centered == true)
+                                    KaraokeAlignment
+                                        .Center
+                                else if (prepared?.rightAligned == true)
                                     KaraokeAlignment
                                         .End
                                 else
@@ -298,7 +301,10 @@ fun KaraokeLyricsView(
                     if (focus.activeInterludeIndex == index && index > 0)
                         KaraokeBreathingDots(
                             alignment =
-                                if (prepared?.rightAligned == true)
+                                if (prepared?.centered == true)
+                                    KaraokeAlignment
+                                        .Center
+                                else if (prepared?.rightAligned == true)
                                     KaraokeAlignment
                                         .End
                                 else
@@ -317,6 +323,7 @@ fun KaraokeLyricsView(
                             isRightAligned =
                                 prepared?.rightAligned
                                     ?: ((line as? SyncedLine)?.content?.isRtl() == true),
+                            isCentered = prepared?.centered == true,
                             onLineClicked = {
                                 listState.resumeAutoScroll(line.start, itemIndex)
                                 onLineClicked(line)

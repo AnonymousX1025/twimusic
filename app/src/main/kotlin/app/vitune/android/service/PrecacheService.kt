@@ -315,70 +315,21 @@ class PrecacheService : DownloadService(
         }
 
         private suspend fun cacheLyrics(context: Context, mediaItem: MediaItem) {
-            val videoId = mediaItem.mediaId
-            if (videoId.isBlank()) return
-            val existing = runCatching { Database.lyrics(videoId).firstOrNull() }.getOrNull()
-            if (existing != null && (!existing.synced.isNullOrBlank() || !existing.fixed.isNullOrBlank())) {
-                return
-            }
-
             val metadata = mediaItem.mediaMetadata
             val title = metadata.title?.toString().orEmpty()
             val artist = metadata.artist?.toString().orEmpty()
-            if (title.isBlank()) return
-
             val durationSeconds = (metadata.extras?.songBundle?.durationText.durationTextToMillis() / 1000L)
                 .toInt()
                 .coerceAtLeast(0)
-            val album = metadata.albumTitle?.toString()
-
-            val fetched = runCatching {
-                LyricsHelper.getLyrics(
-                    context = context,
-                    videoId = videoId,
-                    title = title,
-                    artist = artist,
-                    durationSeconds = durationSeconds,
-                    album = album
-                )
-            }.getOrNull() ?: return
-
-            val rawLyrics = fetched.lyrics
-            if (rawLyrics.isBlank()) return
-
-            val isSynced = rawLyrics.contains(Regex("\\[\\d+:\\d+"))
-            val plainBody = if (isSynced) {
-                LyricsUtils.stripMetadataTags(
-                    rawLyrics.lines()
-                        .map { it.replace(Regex("\\[\\d+:\\d+[^]]*\\]|<[^>]+>"), "").trim() }
-                        .filter { it.isNotBlank() }
-                        .joinToString("\n")
-                )
-            } else {
-                LyricsUtils.stripMetadataTags(rawLyrics)
-            }
-            val meta = LyricsUtils.extractMetadata(rawLyrics)
-            val metaHeader = buildList {
-                meta.provider?.let { add("[x-provider:${it.replace("]", ")")}]") }
-                meta.writers?.let { add("[x-writers:${it.replace("]", ")")}]") }
-            }.joinToString("\n")
-            val plainLyrics = if (plainBody.isBlank()) "" else if (metaHeader.isNotEmpty()) "$metaHeader\n$plainBody" else plainBody
-
-            val fixed = existing?.fixed?.takeIf { LyricsUtils.stripMetadataTags(it).isNotBlank() }
-                ?: plainLyrics
-            val synced = if (isSynced) rawLyrics else existing?.synced.orEmpty()
-
-            if (fixed.isNotBlank() || synced.isNotBlank()) {
-                transaction {
-                    Database.upsert(
-                        Lyrics(
-                            songId = videoId,
-                            fixed = fixed,
-                            synced = synced
-                        )
-                    )
-                }
-            }
+            LyricsHelper.fetchAndSaveLyricsIfMissing(
+                context = context,
+                videoId = mediaItem.mediaId,
+                title = title,
+                artist = artist,
+                durationSeconds = durationSeconds,
+                album = metadata.albumTitle?.toString(),
+                mediaItem = mediaItem
+            )
         }
     }
 }

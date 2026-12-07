@@ -1,5 +1,6 @@
 package com.mocharealm.accompanist.lyrics.core.model.synced
 
+import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeAlignment
 import com.mocharealm.accompanist.lyrics.core.model.ISyncedLine
 
 data class SyncedLine(
@@ -9,6 +10,7 @@ data class SyncedLine(
     override val end: Int,
     val phonetic: String? = null,
     val languageTag: String? = null,
+    val alignment: KaraokeAlignment = KaraokeAlignment.Start,
 ) : ISyncedLine {
     override val duration = end - start
     init {

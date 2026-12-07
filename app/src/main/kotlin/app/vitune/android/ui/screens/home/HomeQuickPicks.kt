@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.vitune.android.utils.stableRowHeight
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -691,7 +692,10 @@ fun QuickPicks(
                             val distinctItems = remember(section.items) {
                                 section.items.distinctBy { it.key }
                             }
-                            LazyRow(contentPadding = endPaddingValues) {
+                            LazyRow(
+                                modifier = Modifier.stableRowHeight(section.id),
+                                contentPadding = endPaddingValues
+                            ) {
                                 items(
                                     items = distinctItems,
                                     key = { "${section.id}_${it.key}" }

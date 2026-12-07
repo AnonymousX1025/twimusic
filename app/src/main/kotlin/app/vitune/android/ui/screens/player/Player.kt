@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -926,7 +927,9 @@ fun Player(
                     onOpenLyricsMenu = openLyricsMenu,
                     mediaInfoModifier = mediaInfoBoundsModifier,
                     isBleedMode = usesTranslucentUi,
-                    modifier = innerModifier
+                    // Draw above the cover so the lyric line, which sits just above the title and
+                    // can overlap the cover area, is never hidden behind it.
+                    modifier = innerModifier.zIndex(1f)
                 )
             }
         }
@@ -1665,6 +1668,18 @@ fun Player(
                 Modifier
                     .fillMaxSize()
                     .align(Alignment.BottomCenter)
+            }
+
+            if (!playerBottomSheetState.collapsed) {
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            indication = null,
+                            interactionSource = remember { MutableInteractionSource() },
+                            onClick = { playerBottomSheetState.collapseSoft() }
+                        )
+                )
             }
 
             AnimatedVisibility(

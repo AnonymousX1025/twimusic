@@ -236,10 +236,40 @@ fun LyricsSettings() = with(PlayerPreferences) {
             )
 
             SwitchSettingsEntry(
+                title = stringResource(R.string.lyrics_player_line),
+                text = stringResource(R.string.lyrics_player_line_description),
+                isChecked = lyricsPlayerLine,
+                onCheckedChange = { lyricsPlayerLine = it }
+            )
+
+            SwitchSettingsEntry(
+                title = stringResource(R.string.lyrics_player_line_blur),
+                text = stringResource(R.string.lyrics_player_line_blur_description),
+                isChecked = lyricsPlayerLineBlur,
+                onCheckedChange = { lyricsPlayerLineBlur = it }
+            )
+
+            AnimatedVisibility(visible = lyricsPlayerLine && lyricsPlayerLineBlur) {
+                SwitchSettingsEntry(
+                    title = stringResource(R.string.lyrics_player_line_optimised_blur),
+                    text = stringResource(R.string.lyrics_player_line_optimised_blur_description),
+                    isChecked = lyricsPlayerLineOptimisedBlur,
+                    onCheckedChange = { lyricsPlayerLineOptimisedBlur = it }
+                )
+            }
+
+            SwitchSettingsEntry(
                 title = stringResource(R.string.lyrics_glow),
                 text = stringResource(R.string.lyrics_glow_description),
                 isChecked = lyricsGlow,
                 onCheckedChange = { lyricsGlow = it }
+            )
+
+            SwitchSettingsEntry(
+                title = stringResource(R.string.lyrics_bounce),
+                text = stringResource(R.string.lyrics_bounce_description),
+                isChecked = lyricsBounce,
+                onCheckedChange = { lyricsBounce = it }
             )
 
             SwitchSettingsEntry(

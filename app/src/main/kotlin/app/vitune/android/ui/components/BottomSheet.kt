@@ -57,6 +57,7 @@ fun BottomSheet(
     onDismiss: (() -> Unit)? = null,
     indication: Indication? = LocalIndication.current,
     backHandlerEnabled: Boolean = true,
+    contentModifier: Modifier = Modifier.fillMaxSize(),
     content: @Composable BoxScope.() -> Unit
 ) = Box(
     modifier = modifier
@@ -92,8 +93,7 @@ fun BottomSheet(
     }
     if (!state.dismissed) {
         Box(
-            modifier = Modifier
-                .fillMaxSize()
+            modifier = contentModifier
                 .graphicsLayer {
                     alpha = if (state.collapsed) 0f else 1f
                 }

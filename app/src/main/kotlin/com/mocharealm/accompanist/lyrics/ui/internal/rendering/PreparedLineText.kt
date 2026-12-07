@@ -17,7 +17,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
+import com.mocharealm.accompanist.lyrics.ui.internal.effects.LEGACY_BLUR_STEP_PX
 import com.mocharealm.accompanist.lyrics.ui.internal.effects.LocalLyricsLineBlur
+import com.mocharealm.accompanist.lyrics.ui.internal.effects.tileBlurActive
 import com.mocharealm.accompanist.lyrics.ui.internal.effects.LyricsReveal
 import com.mocharealm.accompanist.lyrics.ui.internal.effects.LyricsRevealProgress
 import com.mocharealm.accompanist.lyrics.ui.internal.effects.LyricsRevealSpring
@@ -40,6 +42,7 @@ private class BandRenderEnv(
     val paints: RowPaints,
     val debug: Boolean,
     val rightAligned: Boolean,
+    val centered: Boolean,
     val lineWidth: Float,
     val binding: LineVariantBinding?,
     /** 1 exposes the aligned geometry, 0 the compact one. */
@@ -95,6 +98,7 @@ internal fun PreparedLineText(
             paints = paints,
             debug = showDebugRectangles,
             rightAligned = prepared.rightAligned,
+            centered = prepared.centered,
             lineWidth = prepared.width,
             binding = prepared.binding,
             alignedness = alignedness,
@@ -103,14 +107,17 @@ internal fun PreparedLineText(
     val accompanimentAlpha =
         if (prepared.source is KaraokeLine.AccompanimentKaraokeLine) 0.6f else 1f
     // Prepared geometry already resolves reading direction into a physical edge.
-    val alignment = if (prepared.rightAligned) AbsoluteAlignment.Right else AbsoluteAlignment.Left
+    val alignment: androidx.compose.ui.Alignment.Horizontal =
+        if (prepared.centered) androidx.compose.ui.Alignment.CenterHorizontally
+        else if (prepared.rightAligned) AbsoluteAlignment.Right
+        else AbsoluteAlignment.Left
     LyricsReveal(
         visible = playback.line(prepared).visible.value,
         animateInitial = prepared.source is KaraokeLine.AccompanimentKaraokeLine,
         origin =
             if (prepared.source is KaraokeLine.AccompanimentKaraokeLine)
                 androidx.compose.ui.graphics.TransformOrigin(
-                    if (prepared.rightAligned) 1f else 0f,
+                    if (prepared.centered) 0.5f else if (prepared.rightAligned) 1f else 0f,
                     if (prepared.revealFromBottom) 1f else 0f,
                 )
             else androidx.compose.ui.graphics.TransformOrigin.Center,
@@ -274,35 +281,60 @@ internal fun PreparedLineText(
                                 with(density) { layout.size.height.toDp() },
                             ).drawWithCache {
                                 val litRight = FloatArray(layout.lineCount)
+                                val blurCache = CaptionBlurCache()
                                 onDrawBehind {
+                                    val blur = env.lineBlur()
+                                    if (blur >= LEGACY_BLUR_STEP_PX / 2f && tileBlurActive()) {
+                                        // Blurred lines are static (unsung or finished), so one tint
+                                        // stands in for the sweep.
+                                        val tint =
+                                            if (lineTime(env, prepared) == Int.MAX_VALUE)
+                                                env.paints.phoneticLitColor
+                                            else env.paints.phoneticUnlitColor
+                                        if (with(blurCache) { drawBlurred(layout, tint, blur) })
+                                            return@onDrawBehind
+                                    }
                                     drawPhoneticSweep(
                                         layout, sweep, lineTime(env, prepared), env.paints, litRight,
                                     )
                                 }
                             }
                         )
-                    else Canvas(
-                        Modifier.size(
-                            with(density) { layout.size.width.toDp() },
-                            with(density) { layout.size.height.toDp() },
-                        )
-                    ) {
-                        drawText(layout, paints.phoneticColor)
+                    else {
+                        val blurCache = remember { CaptionBlurCache() }
+                        Canvas(
+                            Modifier.size(
+                                with(density) { layout.size.width.toDp() },
+                                with(density) { layout.size.height.toDp() },
+                            )
+                        ) {
+                            val blur = env.lineBlur()
+                            if (
+                                blur >= LEGACY_BLUR_STEP_PX / 2f && tileBlurActive() &&
+                                    with(blurCache) { drawBlurred(layout, paints.phoneticColor, blur) }
+                            ) return@Canvas
+                            drawText(layout, paints.phoneticColor)
+                        }
                     }
                 }
             }
             prepared.translation?.let { layout ->
                 LyricsReveal(showTranslation, keepContent = true) {
+                    val blurCache = remember { CaptionBlurCache() }
                     Canvas(
                         Modifier.size(
                             with(density) { layout.size.width.toDp() },
                             with(density) { layout.size.height.toDp() },
                         )
                     ) {
-                        drawText(
-                            layout,
-                            activeColor.copy(alpha = activeColor.alpha * FocusedRowUnlitAlpha),
-                        )
+                        val tint =
+                            activeColor.copy(alpha = activeColor.alpha * FocusedRowUnlitAlpha)
+                        val blur = env.lineBlur()
+                        if (
+                            blur >= LEGACY_BLUR_STEP_PX / 2f && tileBlurActive() &&
+                                with(blurCache) { drawBlurred(layout, tint, blur) }
+                        ) return@Canvas
+                        drawText(layout, tint)
                     }
                 }
             }
@@ -410,7 +442,10 @@ private fun BandCaption(
                 ).drawWithCache {
                     // Layout rounds caption width to pixels; compensate here
                     // so end-aligned pronunciation keeps the original x origin.
-                    val rowLeft = if (env.rightAligned) env.lineWidth - size.width else 0f
+                    val rowLeft =
+                        if (env.centered) (env.lineWidth - size.width) / 2f
+                        else if (env.rightAligned) env.lineWidth - size.width
+                        else 0f
                     onDrawBehind {
                         if (layers == null) return@onDrawBehind
                         translate(left = -rowLeft, top = -row.top - textHeight) {

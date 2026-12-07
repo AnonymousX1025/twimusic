@@ -162,6 +162,8 @@ fun SettingsSearchScreen(
         PlayerPreferences.lyricsShine,
         PlayerPreferences.lyricsFade,
         PlayerPreferences.lyricsGlow,
+        PlayerPreferences.lyricsPlayerLine,
+        PlayerPreferences.lyricsPlayerLineBlur,
         PlayerPreferences.lyricsBouncyScroll,
         PlayerPreferences.lyricsShowTranslation,
         PlayerPreferences.hideLyricsFullscreenButton,
@@ -589,12 +591,44 @@ fun SettingsSearchScreen(
                 trailingContent = { Switch(isChecked = PlayerPreferences.lyricsFade) }
             ),
             SearchSettingEntry(
+                title = "Lyrics Line in Player",
+                description = "Current lyric line, word by word, above the song title",
+                categoryName = "Lyrics",
+                tabIndex = 2,
+                onInteract = { PlayerPreferences.lyricsPlayerLine = !PlayerPreferences.lyricsPlayerLine },
+                trailingContent = { Switch(isChecked = PlayerPreferences.lyricsPlayerLine) }
+            ),
+            SearchSettingEntry(
+                title = "Blur Finished Line in Player",
+                description = "Blur and dim the line that just ended; off = plain fade",
+                categoryName = "Lyrics",
+                tabIndex = 2,
+                onInteract = { PlayerPreferences.lyricsPlayerLineBlur = !PlayerPreferences.lyricsPlayerLineBlur },
+                trailingContent = { Switch(isChecked = PlayerPreferences.lyricsPlayerLineBlur) }
+            ),
+            SearchSettingEntry(
+                title = "Optimised Blur (Player Lyrics)",
+                description = "Use cached off-thread blur (disable for smooth live GPU blur)",
+                categoryName = "Lyrics",
+                tabIndex = 2,
+                onInteract = { PlayerPreferences.lyricsPlayerLineOptimisedBlur = !PlayerPreferences.lyricsPlayerLineOptimisedBlur },
+                trailingContent = { Switch(isChecked = PlayerPreferences.lyricsPlayerLineOptimisedBlur) }
+            ),
+            SearchSettingEntry(
                 title = "Lyrics Glow Animation",
                 description = "Atmospheric glow behind active lyric syllables",
                 categoryName = "Lyrics",
                 tabIndex = 2,
                 onInteract = { PlayerPreferences.lyricsGlow = !PlayerPreferences.lyricsGlow },
                 trailingContent = { Switch(isChecked = PlayerPreferences.lyricsGlow) }
+            ),
+            SearchSettingEntry(
+                title = "Long Word Bounce",
+                description = "Swell and bounce long held words in the player lyrics line",
+                categoryName = "Lyrics",
+                tabIndex = 2,
+                onInteract = { PlayerPreferences.lyricsBounce = !PlayerPreferences.lyricsBounce },
+                trailingContent = { Switch(isChecked = PlayerPreferences.lyricsBounce) }
             ),
             SearchSettingEntry(
                 title = "Lyrics Bouncy Scroll",

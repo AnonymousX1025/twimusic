@@ -268,6 +268,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
     private var lyricsPreloadJob: Job? = null
     private var lyricsPreloadMonitorJob: Job? = null
+    private var currentSongLyricsJob: Job? = null
     private var lastPreloadedForSongId: String? = null
 
     override var isInvincibilityEnabled by mutableStateOf(false)
@@ -543,6 +544,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             crossfadePlayer = null
             lyricsPreloadMonitorJob?.cancel()
             lyricsPreloadJob?.cancel()
+            currentSongLyricsJob?.cancel()
 
             player.removeListener(this)
             player.stop()
@@ -627,6 +629,31 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         maybeNormalizeVolume()
         maybeProcessRadio()
         lastPreloadedForSongId = null
+        currentSongLyricsJob?.cancel()
+        if (mediaItem != null && PlayerPreferences.lyricsPlayerLine) {
+            currentSongLyricsJob = coroutineScope.launch {
+                val metadata = mediaItem.mediaMetadata
+                val rawTitle = metadata.title?.toString().orEmpty()
+                val title = if (mediaItem.mediaId.startsWith(LOCAL_KEY_PREFIX)) {
+                    rawTitle.substringBeforeLast('.').trim()
+                } else {
+                    rawTitle
+                }
+                val artist = metadata.artist?.toString().orEmpty()
+                val durationSeconds = (metadata.extras?.songBundle?.durationText.durationTextToMillis() / 1000L)
+                    .toInt()
+                    .coerceAtLeast(0)
+                LyricsHelper.fetchAndSaveLyricsIfMissing(
+                    context = this@PlayerService,
+                    videoId = mediaItem.mediaId,
+                    title = title,
+                    artist = artist,
+                    durationSeconds = durationSeconds,
+                    album = metadata.albumTitle?.toString(),
+                    mediaItem = mediaItem
+                )
+            }
+        }
         if (LyricsPreferences.lyricsPreloadCount > 1 || !LyricsPreferences.lyricsPreloadAt75Percent) {
             scheduleLyricsPreload()
         }
