@@ -329,9 +329,10 @@ private fun TextLayoutResult.isRtl() = getParagraphDirection(0) == ResolvedTextD
 fun PlayerLyricsLine(
     mediaId: String,
     enabled: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    ignorePreference: Boolean = false
 ) {
-    val active = enabled && PlayerPreferences.lyricsPlayerLine
+    val active = enabled && (ignorePreference || PlayerPreferences.lyricsPlayerLine)
     val (_, typography) = LocalAppearance.current
 
     val lyrics by produceState<Lyrics?>(initialValue = null, mediaId, active) {
@@ -406,56 +407,82 @@ fun PlayerLyricsLine(
                 )
                 var primaryVisible by remember(mediaId, pair.main) { mutableStateOf(false) }
                 var secondaryVisible by remember(mediaId, pair.secondary) { mutableStateOf(false) }
-                val primaryHeight by animateDpAsState(
-                    targetValue = if (secondaryVisible && !primaryVisible) 0.dp else 38.dp,
-                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-                    label = "primaryLyricHeight"
+                val bothVisible = secondaryVisible && primaryVisible
+                val splitProgress by animateFloatAsState(
+                    targetValue = if (bothVisible) 1f else 0f,
+                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                    label = "dualLineSplit"
                 )
-                LyricsLane(
-                    lines = pair.main,
-                    startTime = startTime,
-                    active = active,
-                    mediaId = mediaId,
-                    style = typography.m.semiBold,
-                    laneHeight = primaryHeight,
-                    laneAlpha = 1f,
-                    ghostEndAlpha = endAlpha,
-                    ghostVanishMs = if (secondaryVisible) 0 else 1500,
-                    doneHoldMs = 0,
-                    blurEnabled = blur,
-                    optimisedBlur = optimisedBlur,
-                    showGapLoader = true,
-                    glowEnabled = glowEnabled,
-                    bounceEnabled = bounceEnabled,
-                    fastVanish = secondaryVisible,
-                    onActiveChanged = { primaryVisible = it }
+                val dualContainerHeight by animateDpAsState(
+                    targetValue = if (secondaryVisible) 58.dp else 38.dp,
+                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                    label = "dualLineHeight"
                 )
-                if (pair.secondary != null) {
-                    val secondaryHeight by animateDpAsState(
-                        targetValue = if (secondaryVisible) 38.dp else 0.dp,
-                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-                        label = "secondaryLyricHeight"
-                    )
+                val secondaryAlpha by animateFloatAsState(
+                    targetValue = if (secondaryVisible) 1f else 0f,
+                    animationSpec = tween(durationMillis = 200, easing = LinearEasing),
+                    label = "secondaryAlpha"
+                )
+                val dualTextScale = 1f - 0.16f * splitProgress
+                val splitOffsetPx = with(LocalDensity.current) { 13.dp.toPx() }
+
+                Box(
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(dualContainerHeight)
+                ) {
                     LyricsLane(
-                        lines = pair.secondary,
+                        lines = pair.main,
                         startTime = startTime,
                         active = active,
                         mediaId = mediaId,
                         style = typography.m.semiBold,
-                        laneHeight = secondaryHeight,
+                        laneHeight = 38.dp,
                         laneAlpha = 1f,
                         ghostEndAlpha = endAlpha,
-                        ghostVanishMs = 0,
+                        ghostVanishMs = if (secondaryVisible) 0 else 1500,
                         doneHoldMs = 0,
                         blurEnabled = blur,
                         optimisedBlur = optimisedBlur,
-                        showGapLoader = false,
+                        showGapLoader = true,
                         glowEnabled = glowEnabled,
                         bounceEnabled = bounceEnabled,
-                        fastVanish = true,
-                        emergeFromAbove = true,
-                        onActiveChanged = { secondaryVisible = it }
+                        fastVanish = secondaryVisible,
+                        laneModifier = Modifier.graphicsLayer {
+                            translationY = -splitOffsetPx * splitProgress
+                            scaleX = dualTextScale
+                            scaleY = dualTextScale
+                        },
+                        onActiveChanged = { primaryVisible = it }
                     )
+                    if (pair.secondary != null) {
+                        LyricsLane(
+                            lines = pair.secondary,
+                            startTime = startTime,
+                            active = active,
+                            mediaId = mediaId,
+                            style = typography.m.semiBold,
+                            laneHeight = 38.dp,
+                            laneAlpha = 1f,
+                            ghostEndAlpha = endAlpha,
+                            ghostVanishMs = 0,
+                            doneHoldMs = 0,
+                            blurEnabled = blur,
+                            optimisedBlur = optimisedBlur,
+                            showGapLoader = false,
+                            glowEnabled = glowEnabled,
+                            bounceEnabled = bounceEnabled,
+                            fastVanish = true,
+                            laneModifier = Modifier.graphicsLayer {
+                                translationY = splitOffsetPx * splitProgress
+                                scaleX = dualTextScale
+                                scaleY = dualTextScale
+                                alpha = secondaryAlpha
+                            },
+                            onActiveChanged = { secondaryVisible = it }
+                        )
+                    }
                 }
             }
         }
@@ -480,7 +507,7 @@ private fun LyricsLane(
     glowEnabled: Boolean,
     bounceEnabled: Boolean,
     fastVanish: Boolean = false,
-    emergeFromAbove: Boolean = false,
+    laneModifier: Modifier = Modifier,
     onActiveChanged: ((Boolean) -> Unit)? = null
 ) {
     val binder = LocalPlayerServiceBinder.current
@@ -780,7 +807,7 @@ private fun LyricsLane(
             if (!fastVanish && ghostVanishMs > 0) delay(ghostVanishMs.toLong())
             ghostFade.animateTo(
                 0f,
-                tween(if (fastVanish) 180 else 350, easing = FastOutSlowInEasing)
+                tween(if (fastVanish) 300 else 550, easing = LinearEasing)
             )
             ghostVisible = false
             ghost = null
@@ -795,7 +822,7 @@ private fun LyricsLane(
             return@LaunchedEffect
         }
         if (ghost != null) {
-            ghostFade.animateTo(0f, tween(250, easing = FastOutSlowInEasing))
+            ghostFade.animateTo(0f, tween(350, easing = LinearEasing))
             ghost = null
             ghostVisible = false
         }
@@ -805,7 +832,7 @@ private fun LyricsLane(
         val start = (elapsed.toFloat() / total).coerceIn(0f, 1f)
         coroutineScope {
             // The previous line's blurred ghost makes way for the dots.
-            launch { ghostFade.animateTo(0f, tween(300, easing = FastOutSlowInEasing)) }
+            launch { ghostFade.animateTo(0f, tween(350, easing = LinearEasing)) }
             launch {
                 dots.snapTo(start)
                 dots.animateTo(1f, tween(((1f - start) * total).toInt().coerceAtLeast(1), easing = LinearEasing))
@@ -830,23 +857,12 @@ private fun LyricsLane(
         )
     }
 
-    val emergeProgress by animateFloatAsState(
-        targetValue = if (!emergeFromAbove || shown != null || ghostVisible) 1f else 0f,
-        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-        label = "emergeFromAbove"
-    )
-    val emergeOffsetPx = with(density) { 14.dp.toPx() }
-
     Box(
-        modifier = Modifier
+        modifier = laneModifier
             .fillMaxWidth()
             .height(laneHeight)
             .onSizeChanged { widthPx = it.width }
             .graphicsLayer {
-                if (emergeFromAbove) {
-                    alpha = emergeProgress
-                    translationY = -(1f - emergeProgress) * emergeOffsetPx
-                }
                 // An offscreen layer is only needed for the edge fade, i.e. while text overflows.
                 compositingStrategy =
                     if (overflowing) CompositingStrategy.Offscreen else CompositingStrategy.Auto

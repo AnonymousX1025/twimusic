@@ -51,6 +51,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.layout.ContentScale
@@ -87,6 +88,7 @@ import app.vitune.android.ui.screens.albumRoute
 import app.vitune.android.ui.screens.artistRoute
 import app.vitune.android.ui.screens.home.HomeScreen
 import app.vitune.android.ui.screens.player.Player
+import app.vitune.android.ui.screens.player.PlayerLyricsLine
 import app.vitune.android.ui.screens.player.Thumbnail
 import app.vitune.android.ui.screens.playlistRoute
 import app.vitune.android.ui.screens.searchResultRoute
@@ -364,20 +366,43 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
             )
 
             KeyedCrossfade(state = pip) { currentPip ->
-                if (currentPip) Thumbnail(
-                    isShowingLyrics = true,
-                    onShowLyrics = { },
-                    isShowingStatsForNerds = false,
-                    onShowStatsForNerds = { },
-                    onOpenDialog = { },
-                    likedAt = null,
-                    setLikedAt = { },
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.FillBounds,
-                    shouldShowSynchronizedLyrics = true,
-                    setShouldShowSynchronizedLyrics = { },
-                    showLyricsControls = false
-                ) else CompositionLocalProvider(
+                if (currentPip) Box(modifier = Modifier.fillMaxSize()) {
+                    Thumbnail(
+                        isShowingLyrics = false,
+                        onShowLyrics = { },
+                        isShowingStatsForNerds = false,
+                        onShowStatsForNerds = { },
+                        onOpenDialog = { },
+                        likedAt = null,
+                        setLikedAt = { },
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.FillBounds,
+                        shouldShowSynchronizedLyrics = false,
+                        setShouldShowSynchronizedLyrics = { },
+                        showLyricsControls = false
+                    )
+                    currentMediaItem?.mediaId?.let { pipMediaId ->
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(
+                                        0f to Color.Transparent,
+                                        1f to Color.Black.copy(alpha = 0.72f)
+                                    )
+                                )
+                                .padding(top = 18.dp, bottom = 6.dp)
+                        ) {
+                            PlayerLyricsLine(
+                                mediaId = pipMediaId,
+                                enabled = true,
+                                ignorePreference = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                } else CompositionLocalProvider(
                     LocalPlayerAwareWindowInsets provides playerAwareWindowInsets
                 ) {
                     val isDownloading by downloadState.collectAsState()
