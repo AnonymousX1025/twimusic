@@ -134,9 +134,11 @@ private fun splitOverlappingMainLines(source: List<LyricsEntry>): Pair<List<Lyri
     val primary = ArrayList<LyricsEntry>(mainEntries.size)
     val secondary = ArrayList<LyricsEntry>()
 
-    var primaryStart = Long.MIN_VALUE
-    var primaryEnd = Long.MIN_VALUE
-    var secondaryEnd = Long.MIN_VALUE
+    var hasPrimary = false
+    var primaryStart = 0L
+    var primaryEnd = 0L
+    var hasSecondary = false
+    var secondaryEnd = 0L
 
     mainEntries.forEachIndexed { index, entry ->
         val nextTime = mainEntries.getOrNull(index + 1)?.time ?: (entry.time + 6000L)
@@ -147,13 +149,20 @@ private fun splitOverlappingMainLines(source: List<LyricsEntry>): Pair<List<Lyri
 
         val primaryRemaining = primaryEnd - start
         val primaryDuration = (primaryEnd - primaryStart).coerceAtLeast(1L)
-        if (primaryRemaining > 600L && primaryRemaining.toFloat() / primaryDuration > 0.30f && start >= secondaryEnd) {
+        if (
+            hasPrimary &&
+            primaryRemaining > 600L &&
+            primaryRemaining.toFloat() / primaryDuration > 0.30f &&
+            (!hasSecondary || start >= secondaryEnd)
+        ) {
             secondary.add(entry)
             secondaryEnd = end
+            hasSecondary = true
         } else {
             primary.add(entry)
             primaryStart = start
             primaryEnd = end
+            hasPrimary = true
         }
     }
     return primary to secondary
