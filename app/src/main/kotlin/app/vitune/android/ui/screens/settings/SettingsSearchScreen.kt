@@ -607,12 +607,28 @@ fun SettingsSearchScreen(
                 trailingContent = { Switch(isChecked = PlayerPreferences.lyricsPlayerLineBlur) }
             ),
             SearchSettingEntry(
+                title = "Optimised Blur (Player Lyrics)",
+                description = "Use cached off-thread blur (disable for smooth live GPU blur)",
+                categoryName = "Lyrics",
+                tabIndex = 2,
+                onInteract = { PlayerPreferences.lyricsPlayerLineOptimisedBlur = !PlayerPreferences.lyricsPlayerLineOptimisedBlur },
+                trailingContent = { Switch(isChecked = PlayerPreferences.lyricsPlayerLineOptimisedBlur) }
+            ),
+            SearchSettingEntry(
                 title = "Lyrics Glow Animation",
                 description = "Atmospheric glow behind active lyric syllables",
                 categoryName = "Lyrics",
                 tabIndex = 2,
                 onInteract = { PlayerPreferences.lyricsGlow = !PlayerPreferences.lyricsGlow },
                 trailingContent = { Switch(isChecked = PlayerPreferences.lyricsGlow) }
+            ),
+            SearchSettingEntry(
+                title = "Long Word Bounce",
+                description = "Swell and bounce long held words in the player lyrics line",
+                categoryName = "Lyrics",
+                tabIndex = 2,
+                onInteract = { PlayerPreferences.lyricsBounce = !PlayerPreferences.lyricsBounce },
+                trailingContent = { Switch(isChecked = PlayerPreferences.lyricsBounce) }
             ),
             SearchSettingEntry(
                 title = "Lyrics Bouncy Scroll",

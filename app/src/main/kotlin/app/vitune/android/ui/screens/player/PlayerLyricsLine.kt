@@ -27,6 +27,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
@@ -38,6 +40,7 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -368,6 +371,9 @@ fun PlayerLyricsLine(
                 // The background-vocals row keeps its height for the whole song, so the player
                 // layout never jumps when a background line starts or ends.
                 val blur = PlayerPreferences.lyricsPlayerLineBlur
+                val optimisedBlur = PlayerPreferences.lyricsPlayerLineOptimisedBlur
+                val glowEnabled = PlayerPreferences.lyricsGlow
+                val bounceEnabled = PlayerPreferences.lyricsBounce
                 val endAlpha = if (blur) 0.4f else 0f
                 if (pair.background != null) LyricsLane(
                     lines = pair.background,
@@ -381,8 +387,10 @@ fun PlayerLyricsLine(
                     ghostVanishMs = 1000, // blurred and dimmed for a second, then faded away
                     doneHoldMs = 500, // wait half a second before blurring/deactivating
                     blurEnabled = blur,
+                    optimisedBlur = optimisedBlur,
                     showGapLoader = false,
-                    glowEnabled = false
+                    glowEnabled = false,
+                    bounceEnabled = false
                 )
                 LyricsLane(
                     lines = pair.main,
@@ -396,8 +404,10 @@ fun PlayerLyricsLine(
                     ghostVanishMs = 1500,
                     doneHoldMs = 0,
                     blurEnabled = blur,
+                    optimisedBlur = optimisedBlur,
                     showGapLoader = true,
-                    glowEnabled = PlayerPreferences.lyricsGlow
+                    glowEnabled = glowEnabled,
+                    bounceEnabled = bounceEnabled
                 )
                 if (pair.secondary != null) {
                     var secondaryVisible by remember(mediaId, pair.secondary) { mutableStateOf(false) }
@@ -418,8 +428,10 @@ fun PlayerLyricsLine(
                         ghostVanishMs = 450,
                         doneHoldMs = 0,
                         blurEnabled = blur,
+                        optimisedBlur = optimisedBlur,
                         showGapLoader = false,
-                        glowEnabled = PlayerPreferences.lyricsGlow,
+                        glowEnabled = glowEnabled,
+                        bounceEnabled = bounceEnabled,
                         onActiveChanged = { secondaryVisible = it }
                     )
                 }
@@ -441,8 +453,10 @@ private fun LyricsLane(
     ghostVanishMs: Int,
     doneHoldMs: Int,
     blurEnabled: Boolean,
+    optimisedBlur: Boolean,
     showGapLoader: Boolean,
     glowEnabled: Boolean,
+    bounceEnabled: Boolean,
     onActiveChanged: ((Boolean) -> Unit)? = null
 ) {
     val binder = LocalPlayerServiceBinder.current
@@ -720,7 +734,7 @@ private fun LyricsLane(
         ghostProgress.snapTo(0f)
         ghostAnimFor = g
         blurReady[0] = false
-        if (blurEnabled) {
+        if (blurEnabled && optimisedBlur) {
             // Shrink and dim first. If the blurred copy is not ready by then, wait half-way (the
             // line is only slightly smaller) instead of finishing sharp and blurring afterwards.
             ghostProgress.animateTo(0.4f, tween((g.durMs * 0.4f).toInt().coerceAtLeast(1), easing = LinearEasing))
@@ -731,7 +745,7 @@ private fun LyricsLane(
             }
             ghostProgress.animateTo(1f, tween((g.durMs * 0.6f).toInt().coerceAtLeast(1), easing = LinearEasing))
         } else {
-            // Blur turned off: it simply shrinks a little and fades.
+            // Blur turned off or using live GPU blur: animate smoothly over full duration.
             ghostProgress.animateTo(1f, tween(g.durMs, easing = LinearEasing))
         }
         // Background / secondary lines stay briefly, then fade away.
@@ -803,6 +817,14 @@ private fun LyricsLane(
         Canvas(
             modifier = Modifier
                 .matchParentSize()
+                .let { mod ->
+                    if (blurEnabled && !optimisedBlur) {
+                        val own = ghostAnimFor === ghost
+                        val p = if (own) ghostProgress.value else 0f
+                        val radius = (3.5f * FastOutSlowInEasing.transform(p)).dp
+                        if (radius > 0.dp) mod.blur(radius, BlurredEdgeTreatment.Unbounded) else mod
+                    } else mod
+                }
                 .graphicsLayer {
                     val own = ghostAnimFor === ghost
                     val p = if (own) ghostProgress.value else 0f
@@ -833,7 +855,7 @@ private fun LyricsLane(
             // copy never ends in a hard cut.
             if (overflowing) drawIntoCanvas { it.saveLayer(bounds, layerPaint) }
             translate(left = left, top = top) {
-                if (blurEnabled) {
+                if (blurEnabled && optimisedBlur) {
                     // Sharp text cross-fades into the cached blurred copy (no hard swap).
                     val mix = FastOutSlowInEasing.transform(((p - 0.4f) / 0.25f).coerceIn(0f, 1f))
                     val ready = with(blurCache) { drawBlurred(layout, textColor, blurPx, mix) }
@@ -915,32 +937,41 @@ private fun LyricsLane(
                 val stopA = ((wipe - soft - newLeft) / span).coerceIn(0f, 1f)
                 val stopB = ((wipe - newLeft) / span).coerceIn(0f, 1f)
                 val bounds = Rect(newLeft - edge, 0f, newRight + edge, size.height)
+                val wordBounce = if (bounceEnabled && chunk.wordLong[newest]) {
+                    1f + 0.12f * (4f * p * (1f - p))
+                } else 1f
 
-                drawIntoCanvas { it.saveLayer(bounds, layerPaint) }
-                clipRect(left = bounds.left, top = 0f, right = bounds.right, bottom = size.height) {
-                    drawText(
-                        layout,
-                        color = textColor,
-                        topLeft = Offset(x, top),
-                        shadow = if (isGlowing) {
-                            Shadow(textColor.copy(alpha = 0.55f * glow.value), Offset.Zero, 22f * glow.value)
-                        } else null
+                scale(
+                    scaleX = wordBounce,
+                    scaleY = wordBounce,
+                    pivot = Offset((newLeft + newRight) / 2f, size.height / 2f)
+                ) {
+                    drawIntoCanvas { it.saveLayer(bounds, layerPaint) }
+                    clipRect(left = bounds.left, top = 0f, right = bounds.right, bottom = size.height) {
+                        drawText(
+                            layout,
+                            color = textColor,
+                            topLeft = Offset(x, top),
+                            shadow = if (isGlowing) {
+                                Shadow(textColor.copy(alpha = 0.55f * glow.value), Offset.Zero, 22f * glow.value)
+                            } else null
+                        )
+                    }
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            0f to Color.Black,
+                            stopA to Color.Black,
+                            stopB to Color.Transparent,
+                            1f to Color.Transparent,
+                            startX = newLeft,
+                            endX = newRight + soft
+                        ),
+                        topLeft = Offset(bounds.left, 0f),
+                        size = androidx.compose.ui.geometry.Size(bounds.width, size.height),
+                        blendMode = BlendMode.DstIn
                     )
+                    drawIntoCanvas { it.restore() }
                 }
-                drawRect(
-                    brush = Brush.horizontalGradient(
-                        0f to Color.Black,
-                        stopA to Color.Black,
-                        stopB to Color.Transparent,
-                        1f to Color.Transparent,
-                        startX = newLeft,
-                        endX = newRight + soft
-                    ),
-                    topLeft = Offset(bounds.left, 0f),
-                    size = androidx.compose.ui.geometry.Size(bounds.width, size.height),
-                    blendMode = BlendMode.DstIn
-                )
-                drawIntoCanvas { it.restore() }
             }
         }
 

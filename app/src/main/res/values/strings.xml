@@ -686,4 +686,8 @@
     <string name="pre_cache_lyrics">Save lyrics when caching</string>
     <string name="pre_cache_lyrics_description">Fetch and save song lyrics offline when pre-caching or downloading songs</string>
     <string name="scroll_to_top">Back to top</string>
+    <string name="lyrics_bounce">Long word bounce</string>
+    <string name="lyrics_bounce_description">Swell and bounce long held words in the player lyrics line</string>
+    <string name="lyrics_player_line_optimised_blur">Optimised blur</string>
+    <string name="lyrics_player_line_optimised_blur_description">Use cached off-thread blur (disable for smooth live GPU blur)</string>
 </resources>
